@@ -527,43 +527,33 @@ namespace AbeAttributes.Editor
             }
         }
 
-        private string
-            CalculateSerializedStructureSignature()
+        private string CalculateSerializedStructureSignature()
         {
-            List<string> entries =
-                new List<string>();
+            var sb = new System.Text.StringBuilder();
 
-            SerializedProperty iterator =
-                SerializedObject.GetIterator();
-
+            SerializedProperty iterator = SerializedObject.GetIterator();
             if (!iterator.NextVisible(true))
-            {
                 return string.Empty;
-            }
 
             do
             {
-                if (iterator.depth != 0)
+                // 遍历所有层级中的数组,记录 size
+                if (iterator.depth == 0)
                 {
-                    continue;
+                    sb.Append(iterator.propertyPath).Append(':')
+                      .Append(iterator.propertyType).Append(':')
+                      .Append(iterator.hasVisibleChildren).Append(':')
+                      .Append(iterator.isArray).Append('|');
                 }
 
-                entries.Add(
-                    iterator.propertyPath
-                    + ":"
-                    + iterator.propertyType
-                    + ":"
-                    + iterator.depth
-                    + ":"
-                    + iterator.hasVisibleChildren
-                    + ":"
-                    + iterator.isArray);
+                if (iterator.isArray && iterator.propertyType != SerializedPropertyType.String)
+                {
+                    sb.Append(iterator.propertyPath).Append("#")
+                      .Append(iterator.arraySize).Append('|');
+                }
+            } while (iterator.NextVisible(true)); // true: 进入子层级,才能看到嵌套数组
 
-            } while (iterator.NextVisible(false));
-
-            return string.Join(
-                "|",
-                entries);
+            return sb.ToString();
         }
 
         // ================================================================

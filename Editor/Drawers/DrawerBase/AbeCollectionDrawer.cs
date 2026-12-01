@@ -1,3 +1,4 @@
+
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -6,388 +7,202 @@ using UnityEngine;
 
 namespace AbeAttributes.Editor
 {
-    internal sealed class AbeCollectionDrawer
-        : AbeValueDrawer<IEnumerable>
+    internal sealed class AbeCollectionDrawer : AbeValueDrawer<IEnumerable>
     {
-        private const float BoxRightSpace = 0f;
+        // ================================================================
+        // Layout Settings
+        // ================================================================
 
-        private static GUIStyle boxStyle;
-
-        private static GUIStyle BoxStyle
+        private static class Layout
         {
-            get
-            {
-                if (boxStyle == null ||
-                    boxStyle.normal.background == null)
-                {
-                    boxStyle =
-                        new GUIStyle(
-                            EditorStyles.helpBox);
+            // Serialized Collection
+            public static float HeaderHeight = EditorGUIUtility.singleLineHeight;
 
-                    boxStyle.margin =
-                        new RectOffset(
-                            boxStyle.margin.left,
-                            (int)BoxRightSpace,
-                            boxStyle.margin.top,
-                            boxStyle.margin.bottom);
+            // Native Collection
+            public static float NativeHeaderHeight = EditorGUIUtility.singleLineHeight;
+            public const float NativeSizeWidth = 30f;
+            public const float NativeSizeSpacing = 4f;
+            public const float NativeSizeRightInset = 5f;
+            public const float NativeHeaderLeftPadding = 10f;
 
-                    boxStyle.padding =
-                        new RectOffset(
-                            boxStyle.padding.left,
-                            (int)BoxRightSpace,
-                            boxStyle.padding.top,
-                            boxStyle.padding.bottom);
-                }
+            // Native Element
+            public const float NativeElementIndent = 1f;
 
-                return boxStyle;
-            }
+            // Native Buttons
+            public const float NativeButtonWidth = 24f;
+
+            // Background
+            public const float BackgroundMinFactor = 0.25f;
+            public const float BackgroundFactor = 0.5f;
+            public const float ElementMinFactor = 0.4f;
+            public const float ElementFactor = 0.65f;
         }
 
-        protected override void DrawValuePropertyLayout(
-            AbeProperty property,
-            GUIContent label)
+        // ================================================================
+        // Entry
+        // ================================================================
+
+        protected override void DrawValuePropertyLayout(AbeProperty property, GUIContent label)
         {
             if (property == null)
+                return;
+
+            if (!AbeCollectionUtility.IsCollectionType(property.ValueEntry.ValueType))
             {
+                CallNextDrawer(property, label);
                 return;
             }
 
-            if (!AbeCollectionUtility.IsCollectionType(
-                    property.ValueEntry.ValueType))
-            {
-                CallNextDrawer(
-                    property,
-                    label);
+            SerializedProperty sp = property.SerializedProperty;
 
+            if (AbeCollectionUtility.IsSerializedCollection(sp))
+            {
+                DrawSerializedCollection(property, sp, label);
                 return;
             }
 
-            SerializedProperty serializedProperty =
-                property.SerializedProperty;
-
-            if (AbeCollectionUtility
-                .IsSerializedCollection(
-                    serializedProperty))
-            {
-                DrawSerializedCollection(
-                    property,
-                    serializedProperty,
-                    label);
-
-                return;
-            }
-
-            DrawNativeCollection(
-                property,
-                label);
+            DrawNativeCollection(property, label);
         }
 
         // ================================================================
         // Serialized Collection
+        // Unity Native Property Drawer
         // ================================================================
 
-        private void DrawSerializedCollection(
-            AbeProperty property,
-            SerializedProperty serializedProperty,
-            GUIContent label)
+        private void DrawSerializedCollection(AbeProperty property, SerializedProperty sp, GUIContent label)
         {
-            int listDepth =
-                GetListDepth(property);
+            if (sp == null)
+                return;
 
-            using (new EditorGUI.DisabledScope(
-                !property.State.Enabled))
-            {
-                DrawCollectionBackground(
-                    listDepth);
+            int oldSize = sp.arraySize;
 
-                // ========================================================
-                // Header
-                // ========================================================
+            // Use Unity's own collection layout.
+            float height = EditorGUI.GetPropertyHeight(sp, label, true);
+            Rect rect = EditorGUILayout.GetControlRect(false, height);
 
-                Rect headerRect =
-                    EditorGUI.IndentedRect(
-                        EditorGUILayout.GetControlRect(
-                            true,
-                            EditorGUIUtility.singleLineHeight));
+            // Multi-object drag drop on collection header.
+            Rect headerRect = new(
+                rect.x,
+                rect.y,
+                rect.width,
+                EditorGUIUtility.singleLineHeight);
 
-                int oldIndent =
-                    EditorGUI.indentLevel;
+            HandleMultiObjectDrop(property, sp, headerRect);
 
-                EditorGUI.indentLevel = 0;
+            EditorGUI.PropertyField(rect, sp, label, true);
 
-                const float leftPadding = 10f;
-                const float sizeWidth = 30f;
-                const float sizeSpacing = 4f;
-                const float sizeRightInset = 5f;
-
-                Rect sizeRect =
-                    new Rect(
-                        headerRect.xMax
-                        - sizeWidth
-                        - sizeRightInset,
-                        headerRect.y,
-                        sizeWidth,
-                        headerRect.height);
-
-                float foldoutX =
-                    headerRect.x
-                    + leftPadding;
-
-                Rect foldoutRect =
-                    new Rect(
-                        foldoutX,
-                        headerRect.y,
-                        Mathf.Max(
-                            0f,
-                            sizeRect.x
-                            - sizeSpacing
-                            - foldoutX),
-                        headerRect.height);
-
-                serializedProperty.isExpanded =
-                    EditorGUI.Foldout(
-                        foldoutRect,
-                        serializedProperty.isExpanded,
-                        label,
-                        true);
-
-                int oldSize =
-                    serializedProperty.arraySize;
-
-                int newSize =
-                    Mathf.Max(
-                        0,
-                        EditorGUI.IntField(
-                            sizeRect,
-                            oldSize));
-
-                EditorGUI.indentLevel =
-                    oldIndent;
-
-                if (newSize != oldSize)
-                {
-                    serializedProperty.arraySize =
-                        newSize;
-
-                    property.ClearChildren();
-                }
-
-                HandleMultiObjectDrop(
-                    property,
-                    serializedProperty,
-                    headerRect);
-
-                // ========================================================
-                // Elements
-                // ========================================================
-
-                if (serializedProperty.isExpanded)
-                {
-                    IReadOnlyList<AbeProperty> children =
-                        property.Children;
-
-                    for (int i = 0;
-                         i < children.Count;
-                         i++)
-                    {
-                        AbeProperty child =
-                            children[i];
-
-                        DrawElement(
-                            child,
-                            i,
-                            listDepth,
-                            IsCollectionProperty(
-                                child));
-                    }
-
-                    DrawSerializedCollectionButtons(
-                        property,
-                        serializedProperty);
-                }
-
-                EditorGUILayout.EndVertical();
-            }
+            if (sp.arraySize != oldSize)
+                property.ClearChildren();
         }
 
         // ================================================================
         // Multi Object Drop
         // ================================================================
 
-        private void HandleMultiObjectDrop(
-            AbeProperty property,
-            SerializedProperty serializedProperty,
-            Rect dropRect)
+        private void HandleMultiObjectDrop(AbeProperty property, SerializedProperty sp, Rect dropRect)
         {
-            Event currentEvent =
-                Event.current;
+            Event e = Event.current;
 
-            if (!dropRect.Contains(
-                    currentEvent.mousePosition))
-            {
+            if (!dropRect.Contains(e.mousePosition))
                 return;
-            }
 
-            if (currentEvent.type != EventType.DragUpdated &&
-                currentEvent.type != EventType.DragPerform)
-            {
+            if (e.type != EventType.DragUpdated &&
+                e.type != EventType.DragPerform)
                 return;
-            }
 
-            Type elementType =
-                GetCollectionElementType(
-                    property.ValueEntry.ValueType);
+            Type elementType = GetCollectionElementType(property.ValueEntry.ValueType);
 
             if (elementType == null ||
-                !typeof(UnityEngine.Object)
-                    .IsAssignableFrom(elementType))
-            {
+                !typeof(UnityEngine.Object).IsAssignableFrom(elementType))
                 return;
-            }
 
-            UnityEngine.Object[] draggedObjects =
-                DragAndDrop.objectReferences;
+            UnityEngine.Object[] draggedObjects = DragAndDrop.objectReferences;
 
-            if (draggedObjects == null ||
-                draggedObjects.Length == 0)
-            {
+            if (draggedObjects == null || draggedObjects.Length == 0)
                 return;
-            }
 
-            int validCount =
-                CountValidDraggedObjects(
-                    draggedObjects,
-                    elementType);
+            int validCount = CountValidDraggedObjects(draggedObjects, elementType);
 
             if (validCount <= 0)
-            {
                 return;
-            }
 
-            DragAndDrop.visualMode =
-                DragAndDropVisualMode.Copy;
+            DragAndDrop.visualMode = DragAndDropVisualMode.Copy;
 
-            if (currentEvent.type != EventType.DragPerform)
+            if (e.type != EventType.DragPerform)
             {
-                currentEvent.Use();
+                e.Use();
                 return;
             }
 
             DragAndDrop.AcceptDrag();
 
-            int oldSize =
-                serializedProperty.arraySize;
+            int oldSize = sp.arraySize;
+            sp.arraySize = oldSize + validCount;
 
-            int newSize =
-                oldSize + validCount;
+            int elementIndex = oldSize;
 
-            serializedProperty.arraySize =
-                newSize;
-
-            int elementIndex =
-                oldSize;
-
-            for (int i = 0;
-                 i < draggedObjects.Length;
-                 i++)
+            for (int i = 0; i < draggedObjects.Length; i++)
             {
-                UnityEngine.Object draggedObject =
-                    draggedObjects[i];
+                UnityEngine.Object draggedObject = draggedObjects[i];
 
-                if (!IsValidDraggedObject(
-                        draggedObject,
-                        elementType))
-                {
+                if (!IsValidDraggedObject(draggedObject, elementType))
                     continue;
-                }
 
-                SerializedProperty element =
-                    serializedProperty
-                        .GetArrayElementAtIndex(
-                            elementIndex);
-
-                element.objectReferenceValue =
-                    draggedObject;
-
+                SerializedProperty element = sp.GetArrayElementAtIndex(elementIndex);
+                element.objectReferenceValue = draggedObject;
                 elementIndex++;
             }
 
-            serializedProperty
-                .serializedObject
-                .ApplyModifiedProperties();
-
+            sp.serializedObject.ApplyModifiedProperties();
             property.ClearChildren();
 
-            currentEvent.Use();
+            e.Use();
+            GUIUtility.ExitGUI();
         }
 
-        private static int CountValidDraggedObjects(
-            UnityEngine.Object[] draggedObjects,
-            Type elementType)
+        private static int CountValidDraggedObjects(UnityEngine.Object[] draggedObjects, Type elementType)
         {
             int count = 0;
 
-            for (int i = 0;
-                 i < draggedObjects.Length;
-                 i++)
+            for (int i = 0; i < draggedObjects.Length; i++)
             {
-                if (IsValidDraggedObject(
-                        draggedObjects[i],
-                        elementType))
-                {
+                if (IsValidDraggedObject(draggedObjects[i], elementType))
                     count++;
-                }
             }
 
             return count;
         }
 
-        private static bool IsValidDraggedObject(
-            UnityEngine.Object draggedObject,
-            Type elementType)
+        private static bool IsValidDraggedObject(UnityEngine.Object draggedObject, Type elementType)
         {
             return draggedObject != null &&
-                   elementType.IsAssignableFrom(
-                       draggedObject.GetType());
+                   elementType.IsAssignableFrom(draggedObject.GetType());
         }
 
-        private static Type GetCollectionElementType(
-            Type collectionType)
+        private static Type GetCollectionElementType(Type collectionType)
         {
             if (collectionType == null)
-            {
                 return null;
-            }
 
             if (collectionType.IsArray)
-            {
                 return collectionType.GetElementType();
-            }
 
             if (collectionType.IsGenericType)
             {
-                Type[] arguments =
-                    collectionType.GetGenericArguments();
+                Type[] arguments = collectionType.GetGenericArguments();
 
                 if (arguments.Length > 0)
-                {
                     return arguments[0];
-                }
             }
 
-            Type enumerableType =
-                collectionType.GetInterface(
-                    "IEnumerable`1");
+            Type enumerableType = collectionType.GetInterface("IEnumerable`1");
 
             if (enumerableType != null)
             {
-                Type[] arguments =
-                    enumerableType.GetGenericArguments();
+                Type[] arguments = enumerableType.GetGenericArguments();
 
                 if (arguments.Length > 0)
-                {
                     return arguments[0];
-                }
             }
 
             return null;
@@ -397,162 +212,80 @@ namespace AbeAttributes.Editor
         // Native Collection
         // ================================================================
 
-        private void DrawNativeCollection(
-            AbeProperty property,
-            GUIContent label)
+        private void DrawNativeCollection(AbeProperty property, GUIContent label)
         {
-            int listDepth =
-                GetListDepth(property);
+            int listDepth = GetListDepth(property);
 
-            using (new EditorGUI.DisabledScope(
-                !property.State.Enabled))
+            using (new EditorGUI.DisabledScope(!property.State.Enabled))
             {
-                DrawCollectionBackground(
-                    listDepth);
+                DrawCollectionBackground(listDepth);
 
-                // ========================================================
-                // Header
-                // ========================================================
+                // ---------- Header ----------
 
-                Rect headerRect =
-                    EditorGUI.IndentedRect(
-                        EditorGUILayout.GetControlRect(
-                            true,
-                            EditorGUIUtility.singleLineHeight));
+                Rect headerRect = EditorGUI.IndentedRect(
+                    EditorGUILayout.GetControlRect(true, Layout.NativeHeaderHeight));
 
-                int oldIndent =
-                    EditorGUI.indentLevel;
-
+                int oldIndent = EditorGUI.indentLevel;
                 EditorGUI.indentLevel = 0;
 
-                const float leftPadding = 10f;
-                const float sizeWidth = 30f;
-                const float sizeSpacing = 4f;
-                const float sizeRightInset = 5f;
+                Rect sizeRect = new(
+                    headerRect.xMax - Layout.NativeSizeWidth - Layout.NativeSizeRightInset,
+                    headerRect.y,
+                    Layout.NativeSizeWidth,
+                    headerRect.height);
 
-                Rect sizeRect =
-                    new Rect(
-                        headerRect.xMax
-                        - sizeWidth
-                        - sizeRightInset,
-                        headerRect.y,
-                        sizeWidth,
-                        headerRect.height);
+                float foldoutX = headerRect.x + Layout.NativeHeaderLeftPadding;
 
-                float foldoutX =
-                    headerRect.x
-                    + leftPadding;
+                Rect foldoutRect = new(
+                    foldoutX,
+                    headerRect.y,
+                    Mathf.Max(0f, sizeRect.x - Layout.NativeSizeSpacing - foldoutX),
+                    headerRect.height);
 
-                Rect foldoutRect =
-                    new Rect(
-                        foldoutX,
-                        headerRect.y,
-                        Mathf.Max(
-                            0f,
-                            sizeRect.x
-                            - sizeSpacing
-                            - foldoutX),
-                        headerRect.height);
+                SavedBool expandedState = property.Context.GetSavedBool(
+                    "nativeCollection.expanded",
+                    false);
 
-                SavedBool expandedState =
-                    property.Context.GetSavedBool(
-                        "nativeCollection.expanded",
-                        false);
-
-                bool expanded =
-                    expandedState.value;
-
-                bool newExpanded =
-                    EditorGUI.Foldout(
-                        foldoutRect,
-                        expanded,
-                        label,
-                        true);
+                bool expanded = expandedState.value;
+                bool newExpanded = EditorGUI.Foldout(foldoutRect, expanded, label, true);
 
                 if (newExpanded != expanded)
                 {
-                    expandedState.value =
-                        newExpanded;
-
-                    expanded =
-                        newExpanded;
+                    expandedState.value = newExpanded;
+                    expanded = newExpanded;
                 }
 
                 bool mixedSize;
+                int oldSize = property.ValueEntry.GetCollectionCount(out mixedSize);
+                bool canResize = property.ValueEntry.CanResizeCollection();
 
-                int oldSize =
-                    property.ValueEntry
-                        .GetCollectionCount(
-                            out mixedSize);
-
-                bool canResize =
-                    property.ValueEntry
-                        .CanResizeCollection();
+                bool oldMixedValue = EditorGUI.showMixedValue;
+                EditorGUI.showMixedValue = mixedSize;
 
                 int newSize;
 
-                bool oldMixedValue =
-                    EditorGUI.showMixedValue;
+                using (new EditorGUI.DisabledScope(!canResize))
+                    newSize = Mathf.Max(0, EditorGUI.IntField(sizeRect, oldSize));
 
-                EditorGUI.showMixedValue =
-                    mixedSize;
+                EditorGUI.showMixedValue = oldMixedValue;
+                EditorGUI.indentLevel = oldIndent;
 
-                using (new EditorGUI.DisabledScope(
-                    !canResize))
+                if (canResize && newSize != oldSize)
                 {
-                    newSize =
-                        Mathf.Max(
-                            0,
-                            EditorGUI.IntField(
-                                sizeRect,
-                                oldSize));
-                }
-
-                EditorGUI.showMixedValue =
-                    oldMixedValue;
-
-                EditorGUI.indentLevel =
-                    oldIndent;
-
-                if (canResize &&
-                    newSize != oldSize)
-                {
-                    if (property.ValueEntry
-                        .TrySetCollectionSize(
-                            newSize))
-                    {
+                    if (property.ValueEntry.TrySetCollectionSize(newSize))
                         property.ClearChildren();
-                    }
                 }
 
-                // ========================================================
-                // Elements
-                // ========================================================
+                // ---------- Elements ----------
 
                 if (expanded)
                 {
-                    IReadOnlyList<AbeProperty> children =
-                        property.Children;
+                    IReadOnlyList<AbeProperty> children = property.Children;
 
-                    for (int i = 0;
-                         i < children.Count;
-                         i++)
-                    {
-                        AbeProperty child =
-                            children[i];
+                    for (int i = 0; i < children.Count; i++)
+                        DrawElement(children[i], i, IsCollectionProperty(children[i]));
 
-                        DrawElement(
-                            child,
-                            i,
-                            listDepth,
-                            IsCollectionProperty(
-                                child));
-                    }
-
-                    DrawNativeCollectionButtons(
-                        property,
-                        oldSize,
-                        canResize);
+                    DrawNativeCollectionButtons(property, oldSize, canResize);
                 }
 
                 EditorGUILayout.EndVertical();
@@ -560,144 +293,48 @@ namespace AbeAttributes.Editor
         }
 
         // ================================================================
-        // Element
+        // Native Element
         // ================================================================
 
-        private void DrawElement(
-            AbeProperty child,
-            int index,
-            int listDepth,
-            bool childIsCollection)
+        private void DrawElement(AbeProperty child, int index, bool childIsCollection)
         {
             if (child == null)
-            {
                 return;
-            }
-
-            Color oldElementColor =
-                GUI.backgroundColor;
-
-            GUI.backgroundColor =
-                GetListElementBackgroundColor(
-                    listDepth);
-
-            EditorGUILayout.BeginVertical(
-                BoxStyle);
-
-            GUI.backgroundColor =
-                oldElementColor;
 
             if (!childIsCollection)
-            {
-                EditorGUI.indentLevel++;
-            }
+                EditorGUI.indentLevel += (int)Layout.NativeElementIndent;
 
-            child.Draw(
-                new GUIContent(
-                    $"Element {index}"));
+            child.Draw(new GUIContent($"Element {index}"));
 
             if (!childIsCollection)
-            {
-                EditorGUI.indentLevel--;
-            }
-
-            EditorGUILayout.EndVertical();
-        }
-
-        // ================================================================
-        // Serialized Buttons
-        // ================================================================
-
-        private void DrawSerializedCollectionButtons(
-            AbeProperty property,
-            SerializedProperty serializedProperty)
-        {
-            EditorGUILayout.BeginHorizontal();
-
-            GUILayout.FlexibleSpace();
-
-            using (new EditorGUI.DisabledScope(
-                serializedProperty.arraySize <= 0))
-            {
-                if (GUILayout.Button(
-                    "-",
-                    EditorStyles.miniButtonLeft,
-                    GUILayout.Width(24f)))
-                {
-                    int index =
-                        serializedProperty.arraySize - 1;
-
-                    serializedProperty
-                        .DeleteArrayElementAtIndex(
-                            index);
-
-                    property.ClearChildren();
-                }
-            }
-
-            if (GUILayout.Button(
-                "+",
-                EditorStyles.miniButtonRight,
-                GUILayout.Width(24f)))
-            {
-                int index =
-                    serializedProperty.arraySize;
-
-                serializedProperty
-                    .InsertArrayElementAtIndex(
-                        index);
-
-                property.ClearChildren();
-            }
-
-            EditorGUILayout.EndHorizontal();
+                EditorGUI.indentLevel -= (int)Layout.NativeElementIndent;
         }
 
         // ================================================================
         // Native Buttons
         // ================================================================
 
-        private void DrawNativeCollectionButtons(
-            AbeProperty property,
-            int oldSize,
-            bool canResize)
+        private void DrawNativeCollectionButtons(AbeProperty property, int oldSize, bool canResize)
         {
             EditorGUILayout.BeginHorizontal();
 
             GUILayout.FlexibleSpace();
 
-            using (new EditorGUI.DisabledScope(
-                !canResize ||
-                oldSize <= 0))
+            using (new EditorGUI.DisabledScope(!canResize || oldSize <= 0))
             {
-                if (GUILayout.Button(
-                    "-",
-                    EditorStyles.miniButtonLeft,
-                    GUILayout.Width(24f)))
+                if (GUILayout.Button("-", EditorStyles.miniButtonLeft, GUILayout.Width(Layout.NativeButtonWidth)))
                 {
-                    if (property.ValueEntry
-                        .TrySetCollectionSize(
-                            oldSize - 1))
-                    {
+                    if (property.ValueEntry.TrySetCollectionSize(oldSize - 1))
                         property.ClearChildren();
-                    }
                 }
             }
 
-            using (new EditorGUI.DisabledScope(
-                !canResize))
+            using (new EditorGUI.DisabledScope(!canResize))
             {
-                if (GUILayout.Button(
-                    "+",
-                    EditorStyles.miniButtonRight,
-                    GUILayout.Width(24f)))
+                if (GUILayout.Button("+", EditorStyles.miniButtonRight, GUILayout.Width(Layout.NativeButtonWidth)))
                 {
-                    if (property.ValueEntry
-                        .TrySetCollectionSize(
-                            oldSize + 1))
-                    {
+                    if (property.ValueEntry.TrySetCollectionSize(oldSize + 1))
                         property.ClearChildren();
-                    }
                 }
             }
 
@@ -708,69 +345,45 @@ namespace AbeAttributes.Editor
         // Collection Background
         // ================================================================
 
-        private void DrawCollectionBackground(
-            int depth)
+        private void DrawCollectionBackground(int depth)
         {
-            Color oldColor =
-                GUI.backgroundColor;
+            Color oldColor = GUI.backgroundColor;
 
-            GUI.backgroundColor =
-                GetListBackgroundColor(
-                    depth);
-
-            EditorGUILayout.BeginVertical(
-                BoxStyle);
-
-            GUI.backgroundColor =
-                oldColor;
+            GUI.backgroundColor = GetListBackgroundColor(depth);
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            GUI.backgroundColor = oldColor;
         }
 
         // ================================================================
         // Collection Detection
         // ================================================================
 
-        private static bool IsCollectionProperty(
-            AbeProperty property)
+        private static bool IsCollectionProperty(AbeProperty property)
         {
             if (property == null)
-            {
                 return false;
-            }
 
             if (property.SerializedProperty != null)
-            {
-                return AbeCollectionUtility
-                    .IsSerializedCollection(
-                        property.SerializedProperty);
-            }
+                return AbeCollectionUtility.IsSerializedCollection(property.SerializedProperty);
 
-            return AbeCollectionUtility
-                .IsCollectionType(
-                    property.ValueEntry.ValueType);
+            return AbeCollectionUtility.IsCollectionType(property.ValueEntry.ValueType);
         }
 
         // ================================================================
         // List Depth
         // ================================================================
 
-        private int GetListDepth(
-            AbeProperty property)
+        private int GetListDepth(AbeProperty property)
         {
             int depth = 0;
-
-            AbeProperty current =
-                property.Parent;
+            AbeProperty current = property.Parent;
 
             while (current != null)
             {
-                if (IsCollectionProperty(
-                    current))
-                {
+                if (IsCollectionProperty(current))
                     depth++;
-                }
 
-                current =
-                    current.Parent;
+                current = current.Parent;
             }
 
             return depth;
@@ -780,18 +393,13 @@ namespace AbeAttributes.Editor
         // List Colors
         // ================================================================
 
-        private Color GetListBackgroundColor(
-            int depth)
+        private Color GetListBackgroundColor(int depth)
         {
-            Color baseColor =
-                GUI.backgroundColor;
+            Color baseColor = GUI.backgroundColor;
 
-            float factor =
-                Mathf.Max(
-                    0.25f,
-                    Mathf.Pow(
-                        0.5f,
-                        depth + 1));
+            float factor = Mathf.Max(
+                Layout.BackgroundMinFactor,
+                Mathf.Pow(Layout.BackgroundFactor, depth + 1));
 
             return new Color(
                 baseColor.r * factor,
@@ -800,18 +408,13 @@ namespace AbeAttributes.Editor
                 baseColor.a);
         }
 
-        private Color GetListElementBackgroundColor(
-            int depth)
+        private Color GetListElementBackgroundColor(int depth)
         {
-            Color baseColor =
-                GUI.backgroundColor;
+            Color baseColor = GUI.backgroundColor;
 
-            float factor =
-                Mathf.Max(
-                    0.4f,
-                    Mathf.Pow(
-                        0.65f,
-                        depth + 1));
+            float factor = Mathf.Max(
+                Layout.ElementMinFactor,
+                Mathf.Pow(Layout.ElementFactor, depth + 1));
 
             return new Color(
                 baseColor.r * factor,
