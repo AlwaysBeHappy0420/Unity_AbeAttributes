@@ -5,6 +5,12 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
+#if UNITY_6000_7_OR_NEWER
+
+#pragma warning disable UAL0013 // Property or event is not cleaned up
+#pragma warning disable UAL0010 // Class is not cleaned up
+
+#endif
 namespace AbeAttributes.Editor
 {
     internal sealed class AbeCollectionDrawer : AbeValueDrawer<IEnumerable>
@@ -47,13 +53,24 @@ namespace AbeAttributes.Editor
             if (property == null)
                 return;
 
-            if (!AbeCollectionUtility.IsCollectionType(property.ValueEntry.ValueType))
+            Type valueType = property.ValueEntry.ValueType;
+            SerializedProperty sp = property.SerializedProperty;
+
+            // Unity 6.6+ handles Dictionary serialization and Inspector drawing.
+            // Do not route dictionaries through Abe's native collection drawer.
+#if UNITY_6000_7_OR_NEWER
+            if (IsDictionaryType(valueType))
+            {
+                DrawSerializedDictionary(sp, label);
+                return;
+            }
+#endif
+
+            if (!AbeCollectionUtility.IsCollectionType(valueType))
             {
                 CallNextDrawer(property, label);
                 return;
             }
-
-            SerializedProperty sp = property.SerializedProperty;
 
             if (AbeCollectionUtility.IsSerializedCollection(sp))
             {
@@ -62,6 +79,34 @@ namespace AbeAttributes.Editor
             }
 
             DrawNativeCollection(property, label);
+        }
+
+        // ================================================================
+        // Unity Dictionary
+        // ================================================================
+
+        private static bool IsDictionaryType(Type type)
+        {
+            return type != null &&
+                   type.IsGenericType &&
+                   type.GetGenericTypeDefinition() == typeof(Dictionary<,>);
+        }
+
+        private static void DrawSerializedDictionary(SerializedProperty sp, GUIContent label)
+        {
+            if (sp == null)
+            {
+                EditorGUILayout.HelpBox(
+                    "Unity Dictionary drawing requires a serialized Dictionary field. Add [SerializeField] to the field.",
+                    MessageType.Warning);
+                return;
+            }
+
+            float height = EditorGUI.GetPropertyHeight(sp, label, true);
+            Rect rect = EditorGUILayout.GetControlRect(false, height);
+
+            // Let Unity draw and manage the dictionary's native Key/Value UI.
+            EditorGUI.PropertyField(rect, sp, label, true);
         }
 
         // ================================================================

@@ -2,6 +2,12 @@ using System;
 using System.Collections.Generic;
 using UnityEditor;
 
+#if UNITY_6000_7_OR_NEWER
+
+#pragma warning disable UAL0013 // Property or event is not cleaned up
+#pragma warning disable UAL0010 // Class is not cleaned up
+
+#endif
 namespace AbeAttributes.Editor
 {
     internal static class AbeTypeScanner

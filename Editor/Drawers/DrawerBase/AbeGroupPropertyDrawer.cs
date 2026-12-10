@@ -2,6 +2,14 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 using AbeAttributes;
+
+
+#if UNITY_6000_7_OR_NEWER
+
+#pragma warning disable UAL0013 // Property or event is not cleaned up
+#pragma warning disable UAL0010 // Class is not cleaned up
+
+#endif
 namespace AbeAttributes.Editor
 {
     [AbePropertyKindDrawer(

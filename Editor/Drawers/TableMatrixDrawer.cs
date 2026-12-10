@@ -5,6 +5,12 @@ using AbeAttributes;
 using UnityEditor;
 using UnityEngine;
 
+#if UNITY_6000_7_OR_NEWER
+
+#pragma warning disable UAL0013 // Property or event is not cleaned up
+#pragma warning disable UAL0010 // Class is not cleaned up
+
+#endif
 namespace AbeAttributes.Editor
 {
     public sealed class TableMatrixDrawer
@@ -223,4 +229,6 @@ namespace AbeAttributes.Editor
     }
 }
 
+#pragma warning restore UAL0013 // Property or event is not cleaned up
+#pragma warning restore UAL0010 // Class is not cleaned up
 #endif
