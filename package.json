@@ -1,0 +1,28 @@
+{
+  "name": "com.alwaysbehappy0420.abeattributes",
+  "version": "0.2.0",
+  "displayName": "AbeAttributes",
+  "description": "A lightweight, extensible Inspector framework for Unity: attributes for drawing, validation, conditions, groups and buttons, plus PopToConsole for tracing calls and values at runtime.",
+  "unity": "2021.3",
+  "license": "MIT",
+  "author": {
+    "name": "AlwaysBeHappy0420",
+    "url": "https://github.com/AlwaysBeHappy0420"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AlwaysBeHappy0420/Unity_AbeAttributes.git"
+  },
+  "keywords": [
+    "inspector",
+    "attributes",
+    "editor"
+  ],
+  "samples": [
+    {
+      "displayName": "Demo",
+      "description": "One component that uses every attribute. Add it to a GameObject to try them.",
+      "path": "Samples~/Demo"
+    }
+  ]
+}

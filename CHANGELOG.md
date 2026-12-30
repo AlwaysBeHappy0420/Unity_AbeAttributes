@@ -1,0 +1,35 @@
+# Changelog
+
+## 0.2.0
+
+### Fixed
+
+- Attributes on and inside of serialized lists work again, for example `[Dropdown] List<string>` or `[ShowIf]` in a list element.
+- `[Button]` and other attributed members inside of list elements are shown.
+- `Dropdown` works with `DropdownList<T>` and no longer shows the first option when the current value is not in the list.
+- A wrong name in `ShowIf`, `HideIf`, `EnableIf` or `DisableIf` shows an error instead of hiding the field.
+- Conditions inside of structs update immediately.
+- `GroupStart` uses the style that was passed to it.
+- `[Header]`, `[Space]`, `[Tooltip]`, prefab overrides and the right-click menu work with `Dropdown`, `EnumFlags`, `FlexibleRange`, `MinMaxSlider` and `ProgressBar`.
+- `MinValue` and `MaxValue` only write a value when it changes, and find dynamic limits in nested classes.
+- `ReadOnly` applies to `ProgressBar` and `TableMatrix`.
+- `long`, `uint`, `ulong` and `double` keep their precision.
+- Compiles on Unity versions without `EntityId`.
+
+### Added
+
+- `Button`, `ShowInInspector`, `InfoBox`, `PropertyOrder` and `FoldoutGroup`.
+- `OnValueChanged` is implemented.
+- `SerializableMatrix<T>`, so `TableMatrix` can save its data.
+- Extension points: `AbeValidator<TAttribute>`, `AbeGroupAttribute`, `AbePropertyScope`, `AbeValueFieldRegistry.Register`, and `GetValue`, `SetValue` and `ValueType` on `AbeProperty`.
+- `AbeValidation.Validate` runs the validators without an Inspector.
+- Package files, assembly definitions, tests and a demo.
+
+### Changed
+
+- Types that do not use Abe get the normal Unity Inspector.
+- Public fields that Unity does not serialize are only shown with an Abe attribute, such as `[ShowInInspector]`.
+- `PopToConsole` only traces in the editor and in development builds. Define `ABE_POP_TO_CONSOLE_IN_RELEASE` to include release builds.
+- `[Required]` treats an empty string as missing.
+- Foldouts are remembered until the editor closes and no longer written to `EditorPrefs`.
+- Custom validators derive from `AbeValidator<TAttribute>` instead of `AbePropertyValidator`.

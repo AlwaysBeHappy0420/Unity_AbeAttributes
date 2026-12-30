@@ -35,21 +35,13 @@ The repository also contains **PopToConsole**, a separate runtime debugging tool
 
 ### Built-in Attributes
 
-#### Drawing
-
-* `Dropdown`
-* `EnumFlags`
-* `MinMaxSlider`
-* `ProgressBar`
-* `ShowPreview`
-* `TableMatrix`
-
-#### Validation
-
-* `Required`
-* `MinValue`
-* `MaxValue`
-* `ValidateInput`
+| Use | Attributes |
+| --- | --- |
+| Drawing | `Dropdown`, `EnumFlags`, `FlexibleRange`, `MinMaxSlider`, `ProgressBar`, `ShowAssetPreview`, `TableMatrix` |
+| Validation | `Required`, `MinValue`, `MaxValue`, `ValidateInput` |
+| Conditions | `ShowIf`, `HideIf`, `EnableIf`, `DisableIf`, `ReadOnly`, `HideIn` |
+| Layout | `GroupStart`, `FoldoutGroup`, `GroupEnd`, `PropertyOrder`, `PropertySpace`, `LabelText`, `HideLabel`, `InfoBox` |
+| Behavior | `Button`, `ShowInInspector`, `OnValueChanged` |
 
 Attributes are intentionally kept lightweight.
 
@@ -74,6 +66,7 @@ using AbeAttributes;
 public class CharacterData : MonoBehaviour
 {
     [ProgressBar(100f)]
+    [OnValueChanged(nameof(OnHealthChanged))]
     public float Health = 75f;
 
     [MinValue(0)]
@@ -88,6 +81,17 @@ public class CharacterData : MonoBehaviour
     private bool IsValid(string value)
     {
         return !string.IsNullOrWhiteSpace(value);
+    }
+
+    private void OnHealthChanged(float value)
+    {
+        Debug.Log("Health is now " + value);
+    }
+
+    [Button]
+    private void Heal()
+    {
+        Health = 100f;
     }
 }
 ```
@@ -204,6 +208,59 @@ A condition defined for `Tweet` should not automatically be evaluated against `R
 
 ---
 
+## Buttons and Order
+
+`[Button]` turns a method into a button. Parameters become editable fields.
+
+```csharp
+[Button("Heal", Height = 26f, Mode = ButtonMode.PlayMode)]
+private void Heal(float amount) { ... }
+```
+
+Methods are drawn after all fields. Use `PropertyOrder` to move them, either with a number or behind another member. A member that follows one inside of a group joins that group.
+
+```csharp
+[Button, PropertyOrder(nameof(Health))]
+private void Heal() { ... }
+```
+
+---
+
+## Groups
+
+A group starts at the member with the group attribute and ends at the member with `[GroupEnd]`.
+
+```csharp
+[GroupStart("Stats", GroupStyle.Horizontal)]
+public int Health;
+
+[GroupEnd]
+public int Mana;
+
+[FoldoutGroup("Advanced"), GroupEnd]
+public float Secret;
+```
+
+---
+
+## Values That Unity Does Not Serialize
+
+Properties, private fields and types such as `Dictionary` are shown with `[ShowInInspector]`. This only displays them, they are not saved.
+
+```csharp
+[ShowInInspector]
+public float HealthPercent => Health / MaxHealth * 100f;
+```
+
+Unity does not save `bool[,]` either. Use `SerializableMatrix<bool>` for a grid that keeps its values:
+
+```csharp
+[TableMatrix]
+public SerializableMatrix<bool> Shape = new SerializableMatrix<bool>(4, 3);
+```
+
+---
+
 # Unity Addressables
 
 AbeAttributes treats Unity Addressables `AssetReference` types as terminal values.
@@ -300,6 +357,8 @@ The property model provides a common representation that the rest of the framewo
 Its responsibility is to connect Unity's Inspector lifecycle to the AbeAttributes property system.
 
 Individual Attributes and their behaviors remain outside the Inspector itself.
+
+Types that do not use Abe, neither directly nor in a nested type, get the normal Unity Inspector. No property tree is built for them.
 
 ---
 
@@ -521,7 +580,6 @@ Required
 MinValue
 MaxValue
 ValidateInput
-RequiredType
 ```
 
 Validation is deliberately kept separate from rendering.
@@ -614,13 +672,53 @@ namespace AbeAttributes
 
 Then decide which Editor-side system should consume it.
 
+All of these classes are found automatically. They can live in any Editor assembly that references `AbeAttributes.Editor`.
+
 ### Drawer
 
 Use a Drawer when the feature changes how the property is rendered.
 
+```csharp
+public sealed class MyFeatureDrawer : AbeAttributeDrawer<MyFeatureAttribute>
+{
+    protected override void DrawAttributePropertyLayout(
+        AbeProperty property, GUIContent label, MyFeatureAttribute attribute)
+    {
+        // Adds [Header], [Tooltip], prefab overrides and the right-click menu.
+        using (var scope = new AbePropertyScope(property, label))
+        {
+            EditorGUI.BeginChangeCheck();
+            int value = EditorGUILayout.IntField(scope.Label, property.GetValue<int>());
+
+            if (EditorGUI.EndChangeCheck())
+                property.SetValue(value);
+        }
+    }
+}
+```
+
+Derive from `AbeValueDrawer<T>` to draw a type without an attribute. Use `property.Tree.Defer(...)` for actions that add or remove properties.
+
 ### Validator
 
 Use a Validator when the feature checks the current value or configuration.
+
+```csharp
+public sealed class MyFeatureValidator : AbeValidator<MyFeatureAttribute>
+{
+    protected override void Validate(AbeProperty property, MyFeatureAttribute attribute)
+    {
+        if (property.GetValue<int>() > attribute.Value)
+            property.State.AddError("Too large");
+    }
+}
+```
+
+Validators do not draw anything, so they also run without an Inspector. `AbeValidation.Validate(target)` returns all issues of an object, for example for a build check.
+
+### Group
+
+Derive the Attribute from `AbeGroupAttribute` and draw it with an `AbeGroupDrawer<T>`. `DrawChildren` draws the members.
 
 ### State Updater
 
@@ -672,6 +770,8 @@ The goal is to answer questions such as:
 
 This complements a traditional step debugger rather than trying to replace it.
 
+Only the editor and development builds are instrumented. Add `ABE_POP_TO_CONSOLE_IN_RELEASE` to the scripting define symbols to include release builds.
+
 ---
 
 # Project Structure
@@ -715,14 +815,21 @@ rather than putting Inspector behavior directly into the Attribute definition.
 
 # Installation
 
-AbeAttributes is currently distributed as Unity source code rather than as a Unity Package Manager package.
+Requires Unity 2021.3 or newer.
 
-1. Clone or download this repository.
-2. Copy the project into your Unity project's `Assets` folder.
-3. A dedicated location such as `Assets/AbeAttributes/` can be used.
-4. Open the Unity project and allow the Editor scripts to compile.
+### Package Manager
 
-The framework is actively developed, so Unity version compatibility should be considered based on the version used to develop and test the repository.
+1. Open **Window > Package Manager**.
+2. Choose **+ > Add package from git URL**.
+3. Enter `https://github.com/AlwaysBeHappy0420/Unity_AbeAttributes.git`.
+
+The **Samples** tab of the package has a demo component that uses most attributes.
+
+### Source
+
+Copy the repository into the `Assets` folder of your project, for example to `Assets/AbeAttributes/`.
+
+Scripts in your own assembly definitions need a reference to `AbeAttributes`. Scripts without one can use it directly.
 
 ---
 
@@ -790,4 +897,4 @@ Expect changes to APIs, folder organization, and implementation details as the p
 
 # License
 
-MIT License.
+[MIT License](LICENSE.md).
