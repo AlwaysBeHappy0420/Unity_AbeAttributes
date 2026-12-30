@@ -4,81 +4,50 @@ using UnityEngine;
 
 namespace AbeAttributes.Editor
 {
-    [AbePropertyKindDrawer(
-        AbePropertyKind.Serialized)]
-    internal sealed class AbeSerializedPropertyDrawer
-        : AbePropertyKindDrawer
+    [AbePropertyKindDrawer(AbePropertyKind.Serialized)]
+    internal sealed class AbeSerializedPropertyDrawer : AbePropertyKindDrawer
     {
-        internal override AbePropertyKind PropertyKind =>
-            AbePropertyKind.Serialized;
+        internal override AbePropertyKind PropertyKind => AbePropertyKind.Serialized;
 
-        protected override void DrawPropertyKindLayout(
-            AbeProperty property,
-            GUIContent label)
+        protected override void DrawPropertyKindLayout(AbeProperty property, GUIContent label)
         {
-            SerializedProperty serializedProperty =
-                property.SerializedProperty;
+            SerializedProperty serializedProperty = property.SerializedProperty;
 
             if (serializedProperty == null)
-            {
                 return;
-            }
 
-            if (serializedProperty.propertyPath ==
-                "m_Script")
+            if (serializedProperty.propertyPath == "m_Script")
             {
                 using (new EditorGUI.DisabledScope(true))
-                {
-                    EditorGUILayout.PropertyField(
-                        serializedProperty,
-                        label,
-                        false);
-                }
+                    EditorGUILayout.PropertyField(serializedProperty, label, false);
 
                 return;
             }
 
-            if (AbeCollectionUtility
-                .IsSerializedCollection(
-                    serializedProperty))
+            // Collections with a known type never get here, the collection drawer comes
+            // first. For everything without Abe inside, Unity draws the children too. This
+            // also keeps PropertyDrawers of other packages, such as Addressables, intact.
+            if (property.IsCollection || !property.DrawsAbeChildren)
             {
-                CallNextDrawer(
-                    property,
-                    label);
-
+                EditorGUILayout.PropertyField(serializedProperty, label, true);
                 return;
             }
 
-            using (new EditorGUI.DisabledScope(
-                !property.State.Enabled))
-            {
-                EditorGUILayout.PropertyField(
-                    serializedProperty,
-                    label,
-                    false);
-            }
+            // Read before drawing: a click on the foldout must not add controls in the
+            // middle of a GUI event.
+            bool expanded = serializedProperty.isExpanded;
 
-            if (!serializedProperty.hasVisibleChildren)
-            {
-                return;
-            }
+            EditorGUILayout.PropertyField(serializedProperty, label, false);
 
-            if (!serializedProperty.isExpanded)
-            {
+            if (!expanded)
                 return;
-            }
 
             EditorGUI.indentLevel++;
 
-            IReadOnlyList<AbeProperty> children =
-                property.Children;
+            IReadOnlyList<AbeProperty> children = property.Children;
 
-            for (int i = 0;
-                 i < children.Count;
-                 i++)
-            {
+            for (int i = 0; i < children.Count; i++)
                 children[i].Draw();
-            }
 
             EditorGUI.indentLevel--;
         }

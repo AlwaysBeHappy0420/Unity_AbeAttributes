@@ -15,13 +15,31 @@ namespace AbeAttributes.Editor
         private readonly List<Attribute> _attributes =
             new List<Attribute>();
 
-        private readonly object _targetObject;
+        // Only for groups: the member that opened the group.
+        private readonly AbeProperty _groupOwner;
 
         private readonly int _collectionIndex = -1;
 
         private List<AbeProperty> _children;
 
+        private AbeStructureToken _childrenToken;
+
         private AbeDrawer _drawerChain;
+
+        private GUIContent _defaultLabel;
+
+        private PropertyAttribute[] _decorators;
+
+        // Answers that need reflection and never change for a member.
+        private bool? _hasUnityAttributeDrawer;
+
+        private bool? _isReferenceField;
+
+        private object _targetObject;
+
+        private int _targetObjectVersion = -1;
+
+        private bool _stateIsValid;
 
         internal readonly string StructureKey;
 
@@ -60,8 +78,75 @@ namespace AbeAttributes.Editor
             ?? SerializedProperty?.name
             ?? string.Empty;
 
-        public object TargetObject =>
-            _targetObject;
+        /// <summary>
+        /// The object that contains this property. For a collection element it is the
+        /// element itself, see <see cref="OwnerObject"/>.
+        /// Resolved again for every event, because structs are copied when they are read
+        /// and Unity can replace nested objects after an undo or a reload.
+        /// </summary>
+        public object TargetObject
+        {
+            get
+            {
+                if (_targetObjectVersion != Tree.DrawVersion)
+                {
+                    _targetObject =
+                        ResolveTargetObject();
+
+                    _targetObjectVersion =
+                        Tree.DrawVersion;
+                }
+
+                return _targetObject;
+            }
+        }
+
+        /// <summary>
+        /// The object that declares the member with the attributes of this property.
+        /// Names in attributes, such as the condition of ShowIf, refer to its members.
+        /// </summary>
+        public object OwnerObject =>
+            IsCollectionElement
+                ? Parent?.OwnerObject
+                : TargetObject;
+
+        public Type ValueType =>
+            ValueEntry.ValueType;
+
+        public bool CanWrite =>
+            ValueEntry.CanWrite;
+
+        /// <summary>True when several objects are selected and their values differ.</summary>
+        public bool HasMixedValue =>
+            ValueEntry.HasMultipleDifferentValues;
+
+        public bool IsCollectionElement { get; private set; }
+
+        public bool IsCollection =>
+            SerializedProperty != null
+                ? AbeCollectionUtility.IsSerializedCollection(
+                    SerializedProperty)
+                : !IsGroup &&
+                  Kind != AbePropertyKind.Method &&
+                  AbeCollectionUtility.IsCollectionType(
+                      ValueType);
+
+        internal bool IsHiddenInInspector { get; }
+
+        /// <summary>The [Header] and [Space] attributes of the member, in order.</summary>
+        internal IReadOnlyList<PropertyAttribute> Decorators =>
+            _decorators ??=
+                Info.MemberInfo == null
+                    ? Array.Empty<PropertyAttribute>()
+                    : Info.MemberInfo
+                        .GetCustomAttributes<PropertyAttribute>(true)
+                        .Where(
+                            attribute =>
+                                attribute is HeaderAttribute ||
+                                attribute is SpaceAttribute)
+                        .OrderBy(
+                            attribute => attribute.order)
+                        .ToArray();
 
         internal int CollectionIndex =>
             _collectionIndex;
@@ -70,19 +155,45 @@ namespace AbeAttributes.Editor
         {
             get
             {
-                if (SerializedProperty != null)
+                if (_defaultLabel == null)
                 {
-                    return new GUIContent(
-                        SerializedProperty.displayName);
+                    _defaultLabel =
+                        new GUIContent(
+                            SerializedProperty != null
+                                ? SerializedProperty.displayName
+                                : GetNativeLabel(),
+                            GetTooltip());
+                }
+                else if (IsCollectionElement &&
+                         SerializedProperty != null)
+                {
+                    // Unity names elements after their first string field.
+                    _defaultLabel.text =
+                        SerializedProperty.displayName;
                 }
 
-                if (!string.IsNullOrEmpty(Name))
-                {
-                    return new GUIContent(Name);
-                }
-
-                return GUIContent.none;
+                return _defaultLabel;
             }
+        }
+
+        private string GetNativeLabel()
+        {
+            return IsGroup || IsCollectionElement
+                ? Name
+                : ObjectNames.NicifyVariableName(
+                    Name);
+        }
+
+        private string GetTooltip()
+        {
+            string tooltip =
+                Info.MemberInfo?
+                    .GetCustomAttribute<TooltipAttribute>(true)?
+                    .tooltip;
+
+            return tooltip
+                   ?? SerializedProperty?.tooltip
+                   ?? string.Empty;
         }
 
         private AbeProperty(
@@ -93,9 +204,9 @@ namespace AbeAttributes.Editor
             Type valueType,
             string structureKey,
             IEnumerable<Attribute> attributes,
-            object targetObject,
             string fallbackName = null,
-            int collectionIndex = -1)
+            int collectionIndex = -1,
+            AbeProperty groupOwner = null)
         {
             Tree =
                 tree;
@@ -122,8 +233,14 @@ namespace AbeAttributes.Editor
             StructureKey =
                 structureKey;
 
-            _targetObject =
-                targetObject;
+            _groupOwner =
+                groupOwner;
+
+            IsHiddenInInspector =
+                memberInfo != null &&
+                memberInfo.IsDefined(
+                    typeof(HideInInspector),
+                    true);
 
             _collectionIndex =
                 collectionIndex;
@@ -156,11 +273,6 @@ namespace AbeAttributes.Editor
                 "serialized:"
                 + copy.propertyPath;
 
-            object targetObject =
-                AbeReflectionUtility.GetParentObject(
-                    tree.Target,
-                    copy.propertyPath);
-
             return new AbeProperty(
                 tree,
                 AbePropertyKind.Serialized,
@@ -175,8 +287,7 @@ namespace AbeAttributes.Editor
                     ? AbeAttributeUtility
                         .GetAbeAttributes(
                             memberInfo)
-                    : null,
-                targetObject);
+                    : null);
         }
 
         private static AbeProperty CreateSerializedCollectionElement(
@@ -192,11 +303,6 @@ namespace AbeAttributes.Editor
                 "serialized:"
                 + copy.propertyPath;
 
-            object targetObject =
-                AbeReflectionUtility.GetParentObject(
-                    parent.Tree.Target,
-                    copy.propertyPath);
-
             return new AbeProperty(
                 parent.Tree,
                 AbePropertyKind.Serialized,
@@ -205,8 +311,10 @@ namespace AbeAttributes.Editor
                 elementType ?? typeof(object),
                 key,
                 GetCollectionElementAttributes(parent),
-                targetObject,
-                "Element " + index);
+                "Element " + index)
+            {
+                IsCollectionElement = true
+            };
         }
 
         private static IEnumerable<Attribute>
@@ -245,7 +353,6 @@ namespace AbeAttributes.Editor
             return CreateNonSerializedField(
                 tree,
                 field,
-                tree.Target,
                 "field:"
                 + GetFieldStructureName(
                     field));
@@ -255,7 +362,6 @@ namespace AbeAttributes.Editor
             CreateNonSerializedField(
                 AbePropertyTree tree,
                 FieldInfo field,
-                object targetObject,
                 string structureKey)
         {
             return new AbeProperty(
@@ -266,8 +372,7 @@ namespace AbeAttributes.Editor
                 field.FieldType,
                 structureKey,
                 AbeAttributeUtility
-                    .GetAbeAttributes(field),
-                targetObject);
+                    .GetAbeAttributes(field));
         }
 
         internal static AbeProperty
@@ -278,7 +383,6 @@ namespace AbeAttributes.Editor
             return CreateNativeProperty(
                 tree,
                 property,
-                tree.Target,
                 "property:"
                 + GetMemberStructureName(
                     property));
@@ -288,7 +392,6 @@ namespace AbeAttributes.Editor
             CreateNativeProperty(
                 AbePropertyTree tree,
                 PropertyInfo property,
-                object targetObject,
                 string structureKey)
         {
             return new AbeProperty(
@@ -299,8 +402,7 @@ namespace AbeAttributes.Editor
                 property.PropertyType,
                 structureKey,
                 AbeAttributeUtility
-                    .GetAbeAttributes(property),
-                targetObject);
+                    .GetAbeAttributes(property));
         }
 
         internal static AbeProperty
@@ -311,7 +413,6 @@ namespace AbeAttributes.Editor
             return CreateMethod(
                 tree,
                 method,
-                tree.Target,
                 "method:"
                 + GetMethodStructureName(
                     method));
@@ -321,7 +422,6 @@ namespace AbeAttributes.Editor
             CreateMethod(
                 AbePropertyTree tree,
                 MethodInfo method,
-                object targetObject,
                 string structureKey)
         {
             return new AbeProperty(
@@ -333,16 +433,14 @@ namespace AbeAttributes.Editor
                 structureKey,
                 AbeAttributeUtility
                     .GetAbeAttributes(
-                        method),
-                targetObject);
+                        method));
         }
 
         private static AbeProperty
             CreateNativeCollectionElement(
                 AbeProperty parent,
                 int index,
-                Type valueType,
-                object element)
+                Type valueType)
         {
             string key =
                 parent.StructureKey
@@ -357,16 +455,18 @@ namespace AbeAttributes.Editor
                 valueType ?? typeof(object),
                 key,
                 GetCollectionElementAttributes(parent),
-                element,
                 "Element " + index,
-                index);
+                index)
+            {
+                IsCollectionElement = true
+            };
         }
 
         internal static AbeProperty CreateGroup(
             AbePropertyTree tree,
-            GroupStartAttribute groupAttribute,
+            AbeGroupAttribute groupAttribute,
             string structureKey,
-            object targetObject)
+            AbeProperty groupOwner)
         {
             return new AbeProperty(
                 tree,
@@ -376,8 +476,8 @@ namespace AbeAttributes.Editor
                 typeof(void),
                 structureKey,
                 new[] { (Attribute)groupAttribute },
-                targetObject,
-                groupAttribute.Name);
+                groupAttribute.Name,
+                groupOwner: groupOwner);
         }
 
         // ================================================================
@@ -425,17 +525,111 @@ namespace AbeAttributes.Editor
         }
 
         // ================================================================
+        // Value
+        // ================================================================
+
+        /// <summary>Returns the value of the first selected object.</summary>
+        public object GetValue()
+        {
+            return ValueEntry.GetValue();
+        }
+
+        /// <summary>
+        /// Returns the value of the first selected object, or the default value when it
+        /// has another type.
+        /// </summary>
+        public T GetValue<T>()
+        {
+            return ValueEntry.TryGetValue(
+                out T value)
+                ? value
+                : default;
+        }
+
+        /// <summary>Returns one value for each selected object.</summary>
+        public object[] GetValues()
+        {
+            return ValueEntry.GetValues();
+        }
+
+        /// <summary>Sets the value on every selected object, with undo.</summary>
+        public void SetValue(
+            object value)
+        {
+            ValueEntry.SetValue(
+                value);
+        }
+
+        // ================================================================
+        // Owner
+        // ================================================================
+
+        private object ResolveTargetObject()
+        {
+            if (Kind == AbePropertyKind.NativeCollectionElement)
+            {
+                return ValueEntry.GetValueForTarget(
+                    Tree.Target);
+            }
+
+            return ResolveContainer(
+                Tree.Target);
+        }
+
+        /// <summary>Same as <see cref="OwnerObject"/>, for one of the selected objects.</summary>
+        internal object ResolveOwner(
+            UnityEngine.Object target)
+        {
+            return IsCollectionElement
+                ? Parent?.ResolveOwner(target)
+                : ResolveContainer(target);
+        }
+
+        private object ResolveContainer(
+            UnityEngine.Object target)
+        {
+            if (_groupOwner != null)
+            {
+                return _groupOwner.ResolveContainer(
+                    target);
+            }
+
+            if (SerializedProperty != null)
+            {
+                return AbeReflectionUtility.GetParentObject(
+                    target,
+                    SerializedProperty.propertyPath);
+            }
+
+            return ValueEntry.ResolveOwnerForTarget(
+                target);
+        }
+
+        // ================================================================
         // Draw
         // ================================================================
 
         public void Draw(
             GUIContent label = null)
         {
-            if (!Tree.ProcessRuntime(
-                this))
+            // Unity sends a Layout event before every other event. Conditions and
+            // validation only run there, so both events see the same set of controls.
+            if (!_stateIsValid ||
+                Tree.IsLayoutPass)
+            {
+                Tree.UpdateRuntimeState(
+                    this);
+
+                _stateIsValid = true;
+            }
+
+            if (!State.Visible)
             {
                 return;
             }
+
+            AbeEditorGUI.DrawMessages(
+                State.Messages);
 
             label ??= DefaultLabel;
 
@@ -443,13 +637,25 @@ namespace AbeAttributes.Editor
                 !State.Enabled))
             {
                 _drawerChain ??=
-                    this.Tree
-                        .DrawerLocator
+                    AbeDrawerLocator
                         .CreateChain(this);
+
+                EditorGUI.BeginChangeCheck();
 
                 _drawerChain.Draw(
                     this,
                     label);
+
+                if (EditorGUI.EndChangeCheck())
+                {
+                    // Limits such as MinValue apply right away, so callbacks never see
+                    // a value outside of them.
+                    AbeValidatorProcessor.Constrain(
+                        this);
+
+                    Tree.NotifyDrawChanged(
+                        this);
+                }
             }
         }
 
@@ -480,7 +686,201 @@ namespace AbeAttributes.Editor
 
         internal void ClearChildren()
         {
-            _children = null;
+            // The children of a group are assigned by the group processor and cannot be
+            // built again from the group itself.
+            if (!IsGroup)
+            {
+                _children = null;
+            }
+        }
+
+        /// <summary>
+        /// True when the children must be drawn one by one because something inside of
+        /// this value uses Abe. Otherwise Unity draws the whole value.
+        /// </summary>
+        internal bool DrawsAbeChildren
+        {
+            get
+            {
+                if (SerializedProperty == null)
+                {
+                    return false;
+                }
+
+                if (IsCollection)
+                {
+                    return AppliesAttributesToElements() ||
+                           AbeTypeUsage.NeedsAbe(
+                               AbeCollectionUtility.GetElementType(
+                                   ValueType)) ||
+                           HasReferenceElements();
+                }
+
+                Type type = ValueType;
+
+                switch (SerializedProperty.propertyType)
+                {
+                    case SerializedPropertyType.Generic:
+                        break;
+
+                    case SerializedPropertyType.ManagedReference:
+                        type = ValueEntry.GetValue()?.GetType();
+                        break;
+
+                    default:
+                        return false;
+                }
+
+                return AbeTypeUsage.NeedsAbe(type) &&
+                       !AbeUnityDrawerUtility.HasTypeDrawer(type) &&
+                       !(_hasUnityAttributeDrawer ??=
+                           AbeUnityDrawerUtility.HasAttributeDrawer(
+                               Info.MemberInfo));
+            }
+        }
+
+        private bool AppliesAttributesToElements()
+        {
+            for (int i = 0;
+                 i < _attributes.Count;
+                 i++)
+            {
+                if (_attributes[i] is AbeAttributes.AbeAttribute attribute &&
+                    attribute.ApplyToCollectionElement)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Elements of a [SerializeReference] list can be any subclass, so look at what is
+        // stored instead of the declared type.
+        private bool HasReferenceElements()
+        {
+            _isReferenceField ??=
+                Info.MemberInfo != null &&
+                Info.MemberInfo.IsDefined(
+                    typeof(SerializeReference),
+                    true);
+
+            if (!_isReferenceField.Value)
+            {
+                return false;
+            }
+
+            object collection =
+                ValueEntry.GetValue();
+
+            int count =
+                AbeCollectionUtility.GetCount(
+                    collection);
+
+            for (int i = 0;
+                 i < count;
+                 i++)
+            {
+                if (AbeTypeUsage.NeedsAbe(
+                    AbeCollectionUtility.GetElement(
+                        collection,
+                        i)?.GetType()))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // ================================================================
+        // Structure
+        //
+        // Children are built once and reused. They only become wrong when a
+        // list changes its size or a value changes its concrete type, so it
+        // is enough to compare that for the children that exist.
+        // ================================================================
+
+        internal void RefreshStructure()
+        {
+            if (_children == null)
+            {
+                return;
+            }
+
+            if (!IsGroup &&
+                !_childrenToken.Equals(
+                    GetStructureToken()))
+            {
+                ClearChildren();
+                return;
+            }
+
+            for (int i = 0;
+                 i < _children.Count;
+                 i++)
+            {
+                _children[i].RefreshStructure();
+            }
+        }
+
+        private AbeStructureToken GetStructureToken()
+        {
+            if (SerializedProperty != null)
+            {
+                if (IsCollection)
+                {
+                    return new AbeStructureToken(
+                        SerializedProperty.arraySize,
+                        null);
+                }
+
+                return SerializedProperty.propertyType ==
+                       SerializedPropertyType.ManagedReference
+                    ? new AbeStructureToken(
+                        0,
+                        SerializedProperty.managedReferenceFullTypename)
+                    : default;
+            }
+
+            if (IsGroup ||
+                Kind == AbePropertyKind.Method)
+            {
+                return default;
+            }
+
+            object value =
+                ValueEntry.GetValue();
+
+            return IsCollection
+                ? new AbeStructureToken(
+                    AbeCollectionUtility.GetCount(value),
+                    null)
+                : new AbeStructureToken(
+                    0,
+                    value?.GetType());
+        }
+
+        private readonly struct AbeStructureToken
+            : IEquatable<AbeStructureToken>
+        {
+            private readonly int _count;
+            private readonly object _type;
+
+            public AbeStructureToken(
+                int count,
+                object type)
+            {
+                _count = count;
+                _type = type;
+            }
+
+            public bool Equals(
+                AbeStructureToken other)
+            {
+                return _count == other._count &&
+                       Equals(_type, other._type);
+            }
         }
 
         private List<AbeProperty>
@@ -490,6 +890,9 @@ namespace AbeAttributes.Editor
             {
                 return _children;
             }
+
+            _childrenToken =
+                GetStructureToken();
 
             _children =
                 BuildChildren();
@@ -626,6 +1029,17 @@ namespace AbeAttributes.Editor
             int parentDepth =
                 SerializedProperty.depth;
 
+            object value =
+                ValueEntry.GetValue();
+
+            // The declared type is wrong for [SerializeReference] fields.
+            Type containerType =
+                value?.GetType()
+                ?? ValueType;
+
+            HashSet<string> serializedNames =
+                new HashSet<string>();
+
             if (iterator.Next(true))
             {
                 while (!SerializedProperty.EqualContents(
@@ -644,9 +1058,12 @@ namespace AbeAttributes.Editor
                             iterator.Copy();
 
                         MemberInfo member =
-                            AbeReflectionUtility.FindMember(
-                                Tree.TargetType,
-                                childProperty.propertyPath);
+                            AbeReflectionUtility.FindField(
+                                containerType,
+                                childProperty.name);
+
+                        serializedNames.Add(
+                            childProperty.name);
 
                         AbeProperty child =
                             CreateSerialized(
@@ -667,8 +1084,8 @@ namespace AbeAttributes.Editor
 
             AddNestedObjectMembers(
                 result,
-                ValueEntry.GetValue(),
-                false);
+                value,
+                serializedNames);
 
             return result;
         }
@@ -728,8 +1145,7 @@ namespace AbeAttributes.Editor
                     CreateNativeCollectionElement(
                         this,
                         i,
-                        actualElementType,
-                        element));
+                        actualElementType));
             }
 
             return result;
@@ -749,7 +1165,7 @@ namespace AbeAttributes.Editor
             AddNestedObjectMembers(
                 result,
                 target,
-                true);
+                null);
 
             return result;
         }
@@ -757,7 +1173,7 @@ namespace AbeAttributes.Editor
         private void AddNestedObjectMembers(
             List<AbeProperty> result,
             object target,
-            bool includeFields)
+            HashSet<string> serializedNames)
         {
             if (result == null ||
                 target == null)
@@ -777,12 +1193,10 @@ namespace AbeAttributes.Editor
                 return;
             }
 
-            if (includeFields)
-            {
-                AddNestedFields(
-                    result,
-                    target);
-            }
+            AddNestedFields(
+                result,
+                target,
+                serializedNames);
 
             AddNestedNativeProperties(
                 result,
@@ -797,9 +1211,13 @@ namespace AbeAttributes.Editor
         // Nested Fields
         // ================================================================
 
+        // serializedNames is null when Unity does not serialize the container. Then all
+        // public fields are shown. Otherwise Unity already lists the serialized fields and
+        // only those that ask for it are added.
         private void AddNestedFields(
             List<AbeProperty> result,
-            object target)
+            object target,
+            HashSet<string> serializedNames)
         {
             IEnumerable<FieldInfo> fields =
                 AbeReflectionUtility.GetAllFields(
@@ -820,6 +1238,26 @@ namespace AbeAttributes.Editor
                 if (field.Name.Contains(
                         "k__BackingField"))
                 {
+                    continue;
+                }
+
+                if (serializedNames != null)
+                {
+                    if (serializedNames.Contains(field.Name) ||
+                        !AbeAttributeUtility.ShowsNonSerializedField(field))
+                    {
+                        continue;
+                    }
+
+                    result.Add(
+                        CreateNonSerializedField(
+                            Tree,
+                            field,
+                            StructureKey
+                            + "/field:"
+                            + GetFieldStructureName(
+                                field)));
+
                     continue;
                 }
 
@@ -846,7 +1284,8 @@ namespace AbeAttributes.Editor
 
                 if (!isPublic &&
                     !hasSerializeField &&
-                    !hasSerializeReference)
+                    !hasSerializeReference &&
+                    !AbeAttributeUtility.ShowsNonSerializedField(field))
                 {
                     continue;
                 }
@@ -861,7 +1300,6 @@ namespace AbeAttributes.Editor
                     CreateNonSerializedField(
                         Tree,
                         field,
-                        target,
                         structureKey);
 
                 result.Add(
@@ -927,7 +1365,6 @@ namespace AbeAttributes.Editor
                     CreateNativeProperty(
                         Tree,
                         property,
-                        target,
                         structureKey);
 
                 result.Add(
@@ -975,7 +1412,6 @@ namespace AbeAttributes.Editor
                     CreateMethod(
                         Tree,
                         method,
-                        target,
                         structureKey);
 
                 result.Add(
@@ -1051,8 +1487,8 @@ namespace AbeAttributes.Editor
                 return false;
             }
 
-            if (Kind !=
-                AbePropertyKind.NativeCollectionElement &&
+            // The TargetObject of an element is the element itself, which is no cycle.
+            if (!IsCollectionElement &&
                 ReferenceEquals(
                     TargetObject,
                     target))

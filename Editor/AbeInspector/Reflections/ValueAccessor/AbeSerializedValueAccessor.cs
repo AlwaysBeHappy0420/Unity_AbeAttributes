@@ -64,7 +64,7 @@ namespace AbeAttributes.Editor
             // Multi target
             // ------------------------------------------------------------
 
-            SerializedObject targetSerializedObject =
+            using SerializedObject targetSerializedObject =
                 new SerializedObject(
                     target);
 
@@ -96,22 +96,19 @@ namespace AbeAttributes.Editor
             switch (property.propertyType)
             {
                 case SerializedPropertyType.Integer:
-                    {
-                        if (_entry.ValueType != null &&
-                            _entry.ValueType.IsEnum)
-                        {
-                            return Enum.ToObject(
-                                _entry.ValueType,
-                                property.intValue);
-                        }
-
-                        return property.intValue;
-                    }
+                    return GetIntegerValue(
+                        property,
+                        _entry.ValueType);
 
                 case SerializedPropertyType.Boolean:
                     return property.boolValue;
 
                 case SerializedPropertyType.Float:
+                    if (_entry.ValueType == typeof(double))
+                    {
+                        return property.doubleValue;
+                    }
+
                     return property.floatValue;
 
                 case SerializedPropertyType.String:
@@ -151,6 +148,11 @@ namespace AbeAttributes.Editor
                     return property.boundsIntValue;
 
                 case SerializedPropertyType.Enum:
+                    if (!_entry.ValueType.IsEnum)
+                    {
+                        return property.intValue;
+                    }
+
                     return Enum.ToObject(
                         _entry.ValueType,
                         property.intValue);
@@ -163,11 +165,64 @@ namespace AbeAttributes.Editor
             }
         }
 
+        private static object GetIntegerValue(
+            SerializedProperty property,
+            Type valueType)
+        {
+            if (valueType == null ||
+                valueType == typeof(int))
+            {
+                return property.intValue;
+            }
+
+            if (valueType.IsEnum)
+            {
+                return Enum.ToObject(
+                    valueType,
+                    property.intValue);
+            }
+
+            // intValue cuts off long, uint and ulong.
+            long value =
+                property.longValue;
+
+            switch (Type.GetTypeCode(valueType))
+            {
+                case TypeCode.Int64:
+                    return value;
+
+                case TypeCode.UInt64:
+                    return unchecked((ulong)value);
+
+                case TypeCode.UInt32:
+                    return unchecked((uint)value);
+
+                case TypeCode.Int16:
+                    return unchecked((short)value);
+
+                case TypeCode.UInt16:
+                    return unchecked((ushort)value);
+
+                case TypeCode.Byte:
+                    return unchecked((byte)value);
+
+                case TypeCode.SByte:
+                    return unchecked((sbyte)value);
+
+                default:
+                    return property.intValue;
+            }
+        }
+
         // ================================================================
         // Set
         // ================================================================
 
-        public void SetValue(
+        /// <summary>
+        /// Returns true when the value was written to the object directly, which means
+        /// that ApplyModifiedProperties will not report the change.
+        /// </summary>
+        public bool SetValue(
             object value)
         {
             SerializedProperty property =
@@ -175,13 +230,13 @@ namespace AbeAttributes.Editor
 
             if (property == null)
             {
-                return;
+                return false;
             }
 
             // Unity SerializedObject / SerializedProperty
             // owns the normal serialized Undo workflow.
 
-            SetSerializedPropertyValue(
+            return SetSerializedPropertyValue(
                 property,
                 value);
         }
@@ -203,7 +258,7 @@ namespace AbeAttributes.Editor
                 return false;
             }
 
-            SerializedObject serializedObject =
+            using SerializedObject serializedObject =
                 new SerializedObject(
                     target);
 
@@ -233,20 +288,22 @@ namespace AbeAttributes.Editor
         // SerializedProperty Write
         // ================================================================
 
-        private static void SetSerializedPropertyValue(
+        private static bool SetSerializedPropertyValue(
             SerializedProperty property,
             object value)
         {
             if (property == null)
             {
-                return;
+                return false;
             }
 
             switch (property.propertyType)
             {
                 case SerializedPropertyType.Integer:
-                    property.intValue =
-                        Convert.ToInt32(value);
+                    property.longValue =
+                        value is ulong unsignedValue
+                            ? unchecked((long)unsignedValue)
+                            : Convert.ToInt64(value);
                     break;
 
                 case SerializedPropertyType.Boolean:
@@ -256,8 +313,17 @@ namespace AbeAttributes.Editor
                     break;
 
                 case SerializedPropertyType.Float:
-                    property.floatValue =
-                        Convert.ToSingle(value);
+                    if (value is double doubleValue)
+                    {
+                        property.doubleValue =
+                            doubleValue;
+                    }
+                    else
+                    {
+                        property.floatValue =
+                            Convert.ToSingle(value);
+                    }
+
                     break;
 
                 case SerializedPropertyType.String:
@@ -363,15 +429,17 @@ namespace AbeAttributes.Editor
 
                 case SerializedPropertyType.Enum:
                     property.intValue =
-                        Convert.ToInt32(value);
+                        unchecked((int)Convert.ToInt64(value));
                     break;
 
                 default:
                     SetGenericSerializedValue(
                         property,
                         value);
-                    break;
+                    return true;
             }
+
+            return false;
         }
 
         // ================================================================
@@ -387,19 +455,29 @@ namespace AbeAttributes.Editor
                 return;
             }
 
-            UnityEngine.Object target =
-                property.serializedObject
-                    ?.targetObject;
+            string propertyPath =
+                property.propertyPath;
 
-            if (target == null)
+            foreach (UnityEngine.Object target
+                     in property.serializedObject.targetObjects)
             {
-                return;
-            }
+                if (target == null)
+                {
+                    continue;
+                }
 
-            AbeReflectionUtility.SetValue(
-                target,
-                property.propertyPath,
-                value);
+                Undo.RecordObject(
+                    target,
+                    "Change " + property.displayName);
+
+                AbeReflectionUtility.SetValue(
+                    target,
+                    propertyPath,
+                    value);
+
+                EditorUtility.SetDirty(
+                    target);
+            }
         }
     }
 }

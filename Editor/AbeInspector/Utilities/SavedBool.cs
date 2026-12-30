@@ -4,6 +4,11 @@ using UnityEditor;
 
 namespace AbeAttributes.Editor
 {
+    /// <summary>
+    /// Remembers a foldout until the editor closes. The key contains the id of the object,
+    /// which is not stable between sessions, so saving it for longer would only pile up
+    /// entries that are never read again.
+    /// </summary>
     internal sealed class SavedBool
     {
         private readonly string _name;
@@ -24,7 +29,7 @@ namespace AbeAttributes.Editor
 
                 _value = value;
 
-                EditorPrefs.SetBool(
+                SessionState.SetBool(
                     _name,
                     value);
             }
@@ -38,7 +43,7 @@ namespace AbeAttributes.Editor
                 name;
 
             _value =
-                EditorPrefs.GetBool(
+                SessionState.GetBool(
                     name,
                     defaultValue);
         }

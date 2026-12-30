@@ -4,39 +4,34 @@ using UnityEngine;
 
 namespace AbeAttributes.Editor
 {
-    public sealed class EnumFlagsPropertyDrawer
-        : AbeAttributeDrawer<EnumFlagsAttribute>
+    public sealed class EnumFlagsPropertyDrawer : AbeAttributeDrawer<EnumFlagsAttribute>
     {
         protected override void DrawAttributePropertyLayout(
             AbeProperty property,
             GUIContent label,
             EnumFlagsAttribute attribute)
         {
-            Enum targetEnum =
-                property.ValueEntry.GetValue() as Enum;
-
-            if (targetEnum == null)
+            if (property.IsCollection)
             {
-                AbeEditorGUI.HelpBox_Layout(
-                    attribute.GetType().Name
-                    + " can be used only on enums",
-                    MessageType.Warning,
-                    context: property.Tree.Target);
-
+                CallNextDrawer(property, label);
                 return;
             }
 
-            Enum enumNew =
-                EditorGUILayout.EnumFlagsField(
-                    label,
-                    targetEnum);
-
-            if (!Equals(
-                    enumNew,
-                    targetEnum))
+            if (!(property.GetValue() is Enum value))
             {
-                property.ValueEntry.SetValue(
-                    enumNew);
+                EditorGUILayout.HelpBox("EnumFlags can be used only on enums.", MessageType.Warning);
+                CallNextDrawer(property, label);
+                return;
+            }
+
+            using (var scope = new AbePropertyScope(property, label))
+            {
+                EditorGUI.BeginChangeCheck();
+
+                Enum newValue = EditorGUILayout.EnumFlagsField(scope.Label, value);
+
+                if (EditorGUI.EndChangeCheck())
+                    property.SetValue(newValue);
             }
         }
     }

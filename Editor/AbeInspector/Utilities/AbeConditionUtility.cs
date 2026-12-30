@@ -1,104 +1,65 @@
 using System;
-using AbeAttributes;
 
 namespace AbeAttributes.Editor
 {
     internal static class AbeConditionUtility
     {
-        public static bool Evaluate(
+        /// <summary>
+        /// Evaluates a condition and records the result on the property state.
+        /// When a condition cannot be read, the property keeps its state and shows an
+        /// error, so a typo never makes a field disappear.
+        /// </summary>
+        public static bool TryEvaluate(
             AbeProperty property,
+            string attributeName,
             string[] conditions,
             EConditionOperator conditionOperator,
             bool inverted,
-            Enum enumValue)
+            Enum enumValue,
+            out bool result)
         {
-            if (conditions == null ||
-                conditions.Length == 0)
+            result = true;
+
+            if (conditions == null || conditions.Length == 0)
+                return false;
+
+            object owner = property.OwnerObject;
+
+            if (owner == null)
+                return false;
+
+            bool isAnd = conditionOperator == EConditionOperator.And;
+            bool combined = isAnd;
+
+            // Every name is checked, even after the result is known, so that a typo in the
+            // second condition is reported too.
+            for (int i = 0; i < conditions.Length; i++)
             {
-                return true;
-            }
-
-            bool result;
-
-            if (conditionOperator ==
-                EConditionOperator.And)
-            {
-                result = true;
-
-                for (int i = 0;
-                     i < conditions.Length;
-                     i++)
+                if (!AbeMemberResolver.TryRead(owner, conditions[i], out object value, out string error))
                 {
-                    if (!EvaluateSingle(
-                            property,
-                            conditions[i],
-                            enumValue))
-                    {
-                        result = false;
-                        break;
-                    }
+                    property.State.AddError(attributeName + ": " + error);
+                    return false;
                 }
-            }
-            else
-            {
-                result = false;
 
-                for (int i = 0;
-                     i < conditions.Length;
-                     i++)
-                {
-                    if (EvaluateSingle(
-                            property,
-                            conditions[i],
-                            enumValue))
-                    {
-                        result = true;
-                        break;
-                    }
-                }
+                bool current = IsTrue(value, enumValue);
+                combined = isAnd ? combined && current : combined || current;
             }
 
-            return inverted
-                ? !result
-                : result;
+            result = inverted ? !combined : combined;
+            return true;
         }
 
-        private static bool EvaluateSingle(
-            AbeProperty property,
-            string conditionName,
-            Enum enumValue)
+        private static bool IsTrue(object value, Enum enumValue)
         {
-            object target =
-                property.TargetObject;
-
-            if (target == null ||
-                string.IsNullOrEmpty(conditionName))
-            {
-                return false;
-            }
-
-            if (!AbeReflectionUtility.TryGetMemberValue(
-                    target,
-                    conditionName,
-                    out object value,
-                    out _))
-            {
-                return false;
-            }
-
             if (enumValue != null)
-            {
-                return value is Enum actualEnum
-                    && actualEnum.GetType() ==
-                        enumValue.GetType()
-                    && actualEnum.Equals(
-                        enumValue);
-            }
+                return enumValue.Equals(value);
 
             if (value is bool boolValue)
-            {
                 return boolValue;
-            }
+
+            // A destroyed or unassigned Unity object is not null for C#.
+            if (value is UnityEngine.Object unityObject)
+                return unityObject != null;
 
             return value != null;
         }

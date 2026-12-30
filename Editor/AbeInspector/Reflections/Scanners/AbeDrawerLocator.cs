@@ -3,31 +3,65 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
+#if UNITY_6000_7_OR_NEWER
+
+#pragma warning disable UAL0013 // Property or event is not cleaned up
+#pragma warning disable UAL0010 // Class is not cleaned up
+
+#endif
 namespace AbeAttributes.Editor
 {
-    internal sealed class AbeDrawerLocator
+    internal static class AbeDrawerLocator
     {
-        private readonly List<AbeDrawerDescriptor>
-            _descriptors;
+        // Drawer types only change with a recompile, so all Inspectors share them.
+        private static List<AbeDrawerDescriptor>
+            _cachedDescriptors;
 
-        public AbeDrawerLocator()
+        private static List<AbeDrawerDescriptor>
+            _descriptors =>
+                _cachedDescriptors ??=
+                    AbeTypeScanner
+                        .FindConcreteTypes<AbeDrawer>()
+                        .Select(
+                            AbeDrawerDescriptor.Create)
+                        .Where(
+                            descriptor =>
+                                descriptor != null)
+                        .ToList();
+
+        /// <summary>
+        /// Whether a drawer from outside of the framework, an AbeValueDrawer, draws this
+        /// type even without an attribute.
+        /// </summary>
+        public static bool HasCustomValueDrawer(
+            Type valueType)
         {
-            _descriptors =
-                AbeTypeScanner
-                    .FindConcreteTypes<AbeDrawer>()
-                    .Select(
-                        AbeDrawerDescriptor.Create)
-                    .Where(
-                        descriptor =>
-                            descriptor != null)
-                    .ToList();
+            List<AbeDrawerDescriptor> descriptors =
+                _descriptors;
+
+            for (int i = 0;
+                 i < descriptors.Count;
+                 i++)
+            {
+                AbeDrawerDescriptor descriptor =
+                    descriptors[i];
+
+                if (descriptor.Kind == AbeDrawerKind.Value &&
+                    descriptor.DrawerType != typeof(AbeCollectionDrawer) &&
+                    descriptor.MatchesValueType(valueType))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // ================================================================
         // Create Chain
         // ================================================================
 
-        public AbeDrawer CreateChain(
+        public static AbeDrawer CreateChain(
             AbeProperty property)
         {
             if (property == null)
@@ -89,19 +123,22 @@ namespace AbeAttributes.Editor
         // Matching + Ordering
         // ================================================================
 
-        private List<AbeDrawerDescriptor>
+        private static List<AbeDrawerDescriptor>
             GetMatchedDescriptors(
                 AbeProperty property)
         {
             List<AbeDrawerDescriptor> result =
                 new List<AbeDrawerDescriptor>();
 
+            List<AbeDrawerDescriptor> descriptors =
+                _descriptors;
+
             for (int i = 0;
-                 i < _descriptors.Count;
+                 i < descriptors.Count;
                  i++)
             {
                 AbeDrawerDescriptor descriptor =
-                    _descriptors[i];
+                    descriptors[i];
 
                 if (descriptor == null)
                 {
@@ -541,12 +578,25 @@ namespace AbeAttributes.Editor
                     return false;
                 }
 
-                Type actualType =
-                    property.ValueEntry.ValueType
-                    ?? typeof(object);
+                // The value type of a method is its return type and has nothing to do
+                // with how the method is drawn.
+                if (property.IsGroup ||
+                    property.Kind == AbePropertyKind.Method)
+                {
+                    return false;
+                }
 
-                return _valueType.IsAssignableFrom(
-                    actualType);
+                return MatchesValueType(
+                    property.ValueEntry.ValueType);
+            }
+
+            public bool MatchesValueType(
+                Type valueType)
+            {
+                return _valueType != null &&
+                       _valueType.IsAssignableFrom(
+                           valueType
+                           ?? typeof(object));
             }
 
             // ============================================================

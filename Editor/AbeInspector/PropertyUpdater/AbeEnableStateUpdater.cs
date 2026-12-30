@@ -1,59 +1,28 @@
-using AbeAttributes;
-
 namespace AbeAttributes.Editor
 {
-    public sealed class AbeEnableStateUpdater
-        : AbeStateUpdater
+    public sealed class AbeEnableStateUpdater : AbeStateUpdater
     {
-        public override void Update(
-            AbeProperty property)
+        public override void Update(AbeProperty property)
         {
-            // ============================================================
-            // EnableIf
-            // ============================================================
+            Evaluate(property, property.GetAttribute<EnableIfAttribute>(), "EnableIf");
+            Evaluate(property, property.GetAttribute<DisableIfAttribute>(), "DisableIf");
+        }
 
-            EnableIfAttribute enableIf =
-                property.GetAttribute<EnableIfAttribute>();
+        private static void Evaluate(AbeProperty property, EnableIfAttributeBase attribute, string attributeName)
+        {
+            if (attribute == null)
+                return;
 
-            if (enableIf != null)
+            if (AbeConditionUtility.TryEvaluate(
+                    property,
+                    attributeName,
+                    attribute.Conditions,
+                    attribute.ConditionOperator,
+                    attribute.Inverted,
+                    attribute.EnumValue,
+                    out bool enabled))
             {
-                property.State.SetEnabled(
-                    AbeConditionUtility.Evaluate(
-                        property,
-                        enableIf.Conditions,
-                        enableIf.ConditionOperator,
-                        enableIf.Inverted,
-                        enableIf.EnumValue));
-            }
-
-            // ============================================================
-            // DisableIf
-            // ============================================================
-
-            DisableIfAttribute disableIf =
-                property.GetAttribute<DisableIfAttribute>();
-
-            if (disableIf != null)
-            {
-                property.State.SetEnabled(
-                    AbeConditionUtility.Evaluate(
-                        property,
-                        disableIf.Conditions,
-                        disableIf.ConditionOperator,
-                        disableIf.Inverted,
-                        disableIf.EnumValue));
-            }
-
-            // ============================================================
-            // ReadOnly
-            // ============================================================
-
-            ReadOnlyAttribute readOnly =
-                property.GetAttribute<ReadOnlyAttribute>();
-
-            if (readOnly != null)
-            {
-                property.State.SetEnabled(false);
+                property.State.SetEnabled(enabled);
             }
         }
     }

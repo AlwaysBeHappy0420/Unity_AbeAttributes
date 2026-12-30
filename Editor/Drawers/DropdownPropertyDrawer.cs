@@ -6,365 +6,157 @@ using UnityEngine;
 
 namespace AbeAttributes.Editor
 {
-    public sealed class DropdownPropertyDrawer
-        : AbeAttributeDrawer<DropdownAttribute>
+    public sealed class DropdownPropertyDrawer : AbeAttributeDrawer<DropdownAttribute>
     {
         protected override void DrawAttributePropertyLayout(
             AbeProperty property,
             GUIContent label,
             DropdownAttribute attribute)
         {
-            // ============================================================
-            // Collection parent
-            //
-            // Dropdown belongs to each collection element.
-            // Let AbeCollectionDrawer draw the collection itself.
-            // The child elements inherit this attribute and will each
-            // create their own Dropdown drawer.
-            // ============================================================
-
-            if (AbeCollectionUtility.IsCollectionType(
-                    property.ValueEntry.ValueType))
+            // The dropdown belongs to each element. The collection drawer draws the list
+            // and every element creates its own dropdown.
+            if (property.IsCollection)
             {
-                CallNextDrawer(
-                    property,
-                    label);
-
+                CallNextDrawer(property, label);
                 return;
             }
 
-            // ============================================================
-            // Values
-            // ============================================================
-
-            object[] values =
-                GetValues(
-                    property,
-                    attribute.ValuesName);
-
-            if (values == null)
+            if (!TryGetOptions(property, attribute.ValuesName, out AbeDropdownOptions options, out string error))
             {
-                AbeEditorGUI.HelpBox_Layout(
-                    $"Invalid values with name " +
-                    $"'{attribute.ValuesName}' provided to " +
-                    $"'DropdownAttribute'. " +
-                    $"Either the values name is incorrect " +
-                    $"or the types are not compatible.",
-                    MessageType.Warning,
-                    context: property.Tree.Target);
-
+                EditorGUILayout.HelpBox("Dropdown: " + error, MessageType.Error);
+                CallNextDrawer(property, label);
                 return;
             }
 
-            if (values.Length == 0)
+            using (var scope = new AbePropertyScope(property, label))
+            using (new EditorGUI.DisabledScope(options.Values.Count == 0 || !property.CanWrite))
             {
-                using (new EditorGUI.DisabledScope(true))
-                {
-                    EditorGUILayout.Popup(
-                        label,
-                        -1,
-                        new[] { "<No Values>" });
-                }
+                // -1 shows an empty field when the current value is not an option.
+                int selectedIndex = options.IndexOf(property.GetValue());
 
-                return;
+                EditorGUI.BeginChangeCheck();
+
+                int newIndex = EditorGUILayout.Popup(
+                    scope.Label,
+                    options.Values.Count == 0 ? 0 : selectedIndex,
+                    options.Labels);
+
+                if (EditorGUI.EndChangeCheck() && newIndex >= 0 && newIndex < options.Values.Count)
+                    property.SetValue(options.Values[newIndex]);
             }
-
-            GUIContent[] options =
-                BuildGUIContents(
-                    values);
-
-            object currentValue =
-                property.ValueEntry.GetValue();
-
-            int selectedIndex =
-                FindValueIndex(
-                    currentValue,
-                    values);
-
-            if (selectedIndex < 0)
-            {
-                selectedIndex = 0;
-            }
-
-            int newIndex =
-                EditorGUILayout.Popup(
-                    label,
-                    selectedIndex,
-                    options);
-
-            if (newIndex == selectedIndex)
-            {
-                return;
-            }
-
-            if (newIndex < 0 ||
-                newIndex >= values.Length)
-            {
-                return;
-            }
-
-            property.ValueEntry.SetValue(
-                values[newIndex]);
         }
 
-        // ================================================================
-        // Values
-        // ================================================================
-
-        private object[] GetValues(
+        private static bool TryGetOptions(
             AbeProperty property,
-            string valuesName)
-        {
-            if (property == null ||
-                string.IsNullOrEmpty(valuesName))
-            {
-                return null;
-            }
-
-            // ------------------------------------------------------------
-            // Current property target
-            // ------------------------------------------------------------
-
-            if (TryGetValuesFromTarget(
-                    property.TargetObject,
-                    valuesName,
-                    out object[] values))
-            {
-                return values;
-            }
-
-            // ------------------------------------------------------------
-            // Parent targets
-            //
-            // Required for:
-            //
-            // AddressableObject
-            //     └── labels
-            //          └── Element 0
-            //
-            // Element 0 itself is the string value, while labelList
-            // belongs to the parent object.
-            // ------------------------------------------------------------
-
-            AbeProperty current =
-                property.Parent;
-
-            while (current != null)
-            {
-                if (TryGetValuesFromTarget(
-                        current.TargetObject,
-                        valuesName,
-                        out values))
-                {
-                    return values;
-                }
-
-                current =
-                    current.Parent;
-            }
-
-            return null;
-        }
-
-        private bool TryGetValuesFromTarget(
-            object target,
             string valuesName,
-            out object[] values)
+            out AbeDropdownOptions options,
+            out string error)
         {
-            values = null;
+            options = null;
 
-            if (target == null)
-            {
+            // An element of a list is a value of its own, so the option list is usually
+            // found on the object around it.
+            if (!AbeMemberResolver.TryReadUpwards(property, valuesName, out object source, out error))
                 return false;
-            }
 
-            if (!AbeReflectionUtility.TryGetMemberValue(
-                    target,
-                    valuesName,
-                    out object value,
-                    out _))
-            {
-                return false;
-            }
+            options = AbeDropdownOptions.Create(source);
 
-            values =
-                ConvertValues(
-                    value);
+            if (options != null)
+                return true;
 
-            return values != null;
+            error = "'" + valuesName + "' must return a list, an array or a DropdownList.";
+            return false;
+        }
+    }
+
+    internal sealed class AbeDropdownOptions
+    {
+        public List<object> Values { get; } = new List<object>();
+
+        public GUIContent[] Labels { get; private set; }
+
+        private AbeDropdownOptions()
+        {
         }
 
-        private object[] ConvertValues(
-            object value)
+        /// <summary>Returns null when the source is not a list of options.</summary>
+        public static AbeDropdownOptions Create(object source)
         {
-            if (value == null)
-            {
+            if (source is string || !(source is IEnumerable enumerable))
                 return null;
-            }
 
-            if (value is IList list)
+            AbeDropdownOptions result = new AbeDropdownOptions();
+            List<string> labels = new List<string>();
+
+            // A DropdownList has a display name for each value.
+            if (source is IDropdownList dropdownList)
             {
-                object[] result =
-                    new object[list.Count];
-
-                for (int i = 0;
-                     i < list.Count;
-                     i++)
+                foreach (KeyValuePair<string, object> option in dropdownList)
                 {
-                    result[i] =
-                        list[i];
+                    labels.Add(option.Key);
+                    result.Values.Add(option.Value);
                 }
-
-                return result;
             }
-
-            if (value is IEnumerable enumerable &&
-                !(value is string))
+            else
             {
-                List<object> result =
-                    new List<object>();
-
-                foreach (object item in enumerable)
+                foreach (object value in enumerable)
                 {
-                    result.Add(item);
+                    labels.Add(value?.ToString() ?? "<Null>");
+                    result.Values.Add(value);
                 }
-
-                return result.ToArray();
             }
 
-            return null;
-        }
+            if (labels.Count == 0)
+                labels.Add("<No Values>");
 
-        // ================================================================
-        // GUI
-        // ================================================================
-
-        private GUIContent[] BuildGUIContents(
-            object[] values)
-        {
-            GUIContent[] result =
-                new GUIContent[values.Length];
-
-            for (int i = 0;
-                 i < values.Length;
-                 i++)
-            {
-                result[i] =
-                    new GUIContent(
-                        values[i]?.ToString()
-                        ?? "<Null>");
-            }
-
+            result.Labels = labels.ConvertAll(text => new GUIContent(text)).ToArray();
             return result;
         }
 
-        // ================================================================
-        // Selection
-        // ================================================================
-
-        private int FindValueIndex(
-            object currentValue,
-            object[] values)
+        public int IndexOf(object value)
         {
-            return FindScalarValueIndex(
-                currentValue,
-                values);
-        }
-
-        private int FindScalarValueIndex(
-            object currentValue,
-            object[] values)
-        {
-            if (currentValue == null)
+            for (int i = 0; i < Values.Count; i++)
             {
-                for (int i = 0;
-                     i < values.Length;
-                     i++)
-                {
-                    if (values[i] == null)
-                    {
-                        return i;
-                    }
-                }
-
-                return -1;
-            }
-
-            for (int i = 0;
-                 i < values.Length;
-                 i++)
-            {
-                if (ValuesEqual(
-                        currentValue,
-                        values[i]))
-                {
+                if (AreEqual(value, Values[i]))
                     return i;
-                }
             }
 
             return -1;
         }
 
-        // ================================================================
-        // Equality
-        // ================================================================
-
-        private static bool ValuesEqual(
-            object a,
-            object b)
+        private static bool AreEqual(object a, object b)
         {
-            if (ReferenceEquals(
-                    a,
-                    b))
-            {
+            if (Equals(a, b))
                 return true;
-            }
 
-            if (a == null ||
-                b == null)
-            {
-                return false;
-            }
+            // Unity has its own null for missing references.
+            if (a is UnityEngine.Object || b is UnityEngine.Object)
+                return a as UnityEngine.Object == b as UnityEngine.Object;
 
-            if (a.Equals(b))
-            {
-                return true;
-            }
-
-            if (IsNumeric(a) &&
-                IsNumeric(b))
-            {
-                try
-                {
-                    return
-                        Convert.ToDouble(a)
-                        ==
-                        Convert.ToDouble(b);
-                }
-                catch
-                {
-                    return false;
-                }
-            }
-
-            return false;
+            // Options can be int for a float field and the other way around.
+            return IsNumeric(a) && IsNumeric(b) && Convert.ToDouble(a) == Convert.ToDouble(b);
         }
 
-        private static bool IsNumeric(
-            object value)
+        private static bool IsNumeric(object value)
         {
-            return
-                value is byte ||
-                value is sbyte ||
-                value is short ||
-                value is ushort ||
-                value is int ||
-                value is uint ||
-                value is long ||
-                value is ulong ||
-                value is float ||
-                value is double ||
-                value is decimal;
+            switch (Type.GetTypeCode(value?.GetType()))
+            {
+                case TypeCode.Byte:
+                case TypeCode.SByte:
+                case TypeCode.Int16:
+                case TypeCode.UInt16:
+                case TypeCode.Int32:
+                case TypeCode.UInt32:
+                case TypeCode.Int64:
+                case TypeCode.UInt64:
+                case TypeCode.Single:
+                case TypeCode.Double:
+                case TypeCode.Decimal:
+                    return !value.GetType().IsEnum;
+
+                default:
+                    return false;
+            }
         }
     }
 }

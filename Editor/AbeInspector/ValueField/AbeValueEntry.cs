@@ -39,6 +39,18 @@ namespace AbeAttributes.Editor
         internal bool HasInvokedMethod =>
             _methodInvoker.HasInvoked;
 
+        /// <summary>Error of the last getter that threw, or null.</summary>
+        internal string ReadError =>
+            _reflectionAccessor.ReadError;
+
+        internal object ResolveOwnerForTarget(
+            UnityEngine.Object target)
+        {
+            return _reflectionAccessor
+                .ResolveOwnerForTarget(
+                    target);
+        }
+
         public bool HasMultipleDifferentValues
         {
             get
@@ -56,6 +68,13 @@ namespace AbeAttributes.Editor
                 {
                     return serializedProperty
                         .hasMultipleDifferentValues;
+                }
+
+                // Reading a native value can run user code, so do not read it only
+                // to find out that there is nothing to compare.
+                if (Targets.Count <= 1)
+                {
+                    return false;
                 }
 
                 object[] values =
@@ -333,9 +352,11 @@ namespace AbeAttributes.Editor
 
             if (_property.SerializedProperty != null)
             {
-                _serializedAccessor
-                    .SetValue(
-                        value);
+                _property.Tree.NotifyChanged(
+                    _property,
+                    _serializedAccessor
+                        .SetValue(
+                            value));
 
                 return;
             }
@@ -343,6 +364,10 @@ namespace AbeAttributes.Editor
             _reflectionAccessor
                 .SetValue(
                     value);
+
+            _property.Tree.NotifyChanged(
+                _property,
+                true);
         }
 
         // ================================================================
@@ -572,9 +597,18 @@ namespace AbeAttributes.Editor
         public bool TrySetCollectionSize(
             int newSize)
         {
-            return _collectionAccessor
+            if (!_collectionAccessor
                 .TrySetSize(
-                    newSize);
+                    newSize))
+            {
+                return false;
+            }
+
+            _property.Tree.NotifyChanged(
+                _property,
+                true);
+
+            return true;
         }
 
         // ================================================================

@@ -41,9 +41,9 @@ namespace AbeAttributes.Editor
                     continue;
                 }
 
-                GroupStartAttribute[] starts =
+                AbeGroupAttribute[] starts =
                     property.Attributes
-                        .OfType<GroupStartAttribute>()
+                        .OfType<AbeGroupAttribute>()
                         .ToArray();
 
                 int endCount =
@@ -63,7 +63,7 @@ namespace AbeAttributes.Editor
                      startIndex < starts.Length;
                      startIndex++)
                 {
-                    GroupStartAttribute start =
+                    AbeGroupAttribute start =
                         starts[startIndex];
 
                     string structureKey =
@@ -77,7 +77,7 @@ namespace AbeAttributes.Editor
                             tree,
                             start,
                             structureKey,
-                            property.TargetObject);
+                            property);
 
                     // Nested group
                     if (groupStack.Count > 0)
@@ -151,7 +151,7 @@ namespace AbeAttributes.Editor
 
         private static string BuildGroupStructureKey(
             AbeProperty property,
-            GroupStartAttribute attribute,
+            AbeGroupAttribute attribute,
             int index)
         {
             return "group:"

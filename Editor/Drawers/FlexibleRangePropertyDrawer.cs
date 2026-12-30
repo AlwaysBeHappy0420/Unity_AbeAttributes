@@ -9,6 +9,13 @@ namespace AbeAttributes.Editor
     {
         protected override void DrawAttributePropertyLayout(AbeProperty property, GUIContent label, FlexibleRangeAttribute attribute)
         {
+            // The range applies to each element, not to the list.
+            if (property.IsCollection)
+            {
+                CallNextDrawer(property, label);
+                return;
+            }
+
             Type valueType = property.ValueEntry.ValueType;
             if (valueType != typeof(float) && valueType != typeof(int))
             {
@@ -35,29 +42,27 @@ namespace AbeAttributes.Editor
             }
 
             object currentValue = property.ValueEntry.GetValue();
-            bool oldMixedValue = EditorGUI.showMixedValue;
-            EditorGUI.showMixedValue = property.ValueEntry.HasMultipleDifferentValues;
 
-            EditorGUI.BeginChangeCheck();
-            object newValue;
-            using (new EditorGUI.DisabledScope(!property.State.Enabled || !property.ValueEntry.CanWrite))
+            using (var scope = new AbePropertyScope(property, label))
+            using (new EditorGUI.DisabledScope(!property.ValueEntry.CanWrite))
             {
+                EditorGUI.BeginChangeCheck();
+                object newValue;
+
                 if (valueType == typeof(float))
                 {
                     float value = currentValue is float floatValue ? floatValue : 0f;
-                    newValue = EditorGUILayout.Slider(label, value, min, max);
+                    newValue = EditorGUILayout.Slider(scope.Label, value, min, max);
                 }
                 else
                 {
                     int value = currentValue is int intValue ? intValue : 0;
-                    newValue = EditorGUILayout.IntSlider(label, value, Mathf.CeilToInt(min), Mathf.FloorToInt(max));
+                    newValue = EditorGUILayout.IntSlider(scope.Label, value, Mathf.CeilToInt(min), Mathf.FloorToInt(max));
                 }
-            }
 
-            bool changed = EditorGUI.EndChangeCheck();
-            EditorGUI.showMixedValue = oldMixedValue;
-            if (changed)
-                property.ValueEntry.SetValue(newValue);
+                if (EditorGUI.EndChangeCheck())
+                    property.ValueEntry.SetValue(newValue);
+            }
         }
 
         private static bool TryGetRange(AbeProperty property, FlexibleRangeAttribute attribute, out float min, out float max, out string error)
@@ -151,17 +156,9 @@ namespace AbeAttributes.Editor
             if (ReferenceEquals(target, null) || string.IsNullOrEmpty(memberName))
                 return false;
 
-            object owner = target;
             try
             {
-                if (property.SerializedProperty != null)
-                {
-                    owner = AbeReflectionUtility.GetParentObject(target, property.SerializedProperty.propertyPath) ?? target;
-                }
-                else if (ReferenceEquals(target, property.Tree.Target) && property.TargetObject != null)
-                {
-                    owner = property.TargetObject;
-                }
+                object owner = property.ResolveOwner(target) ?? target;
 
                 if (TryReadNumericMember(owner, memberName, out value))
                     return true;

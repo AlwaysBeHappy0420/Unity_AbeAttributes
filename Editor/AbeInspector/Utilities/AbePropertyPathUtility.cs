@@ -288,48 +288,9 @@ namespace AbeAttributes.Editor
             Type type,
             string name)
         {
-            if (type == null ||
-                string.IsNullOrEmpty(name))
-            {
-                return null;
-            }
-
-            const BindingFlags flags =
-                BindingFlags.Instance |
-                BindingFlags.Static |
-                BindingFlags.Public |
-                BindingFlags.NonPublic;
-
-            Type currentType =
-                type;
-
-            while (currentType != null)
-            {
-                FieldInfo field =
-                    currentType.GetField(
-                        name,
-                        flags);
-
-                if (field != null)
-                {
-                    return field;
-                }
-
-                PropertyInfo property =
-                    currentType.GetProperty(
-                        name,
-                        flags);
-
-                if (property != null)
-                {
-                    return property;
-                }
-
-                currentType =
-                    currentType.BaseType;
-            }
-
-            return null;
+            return AbeMemberScanner.FindDirectMember(
+                type,
+                name);
         }
 
         // ====================================================================

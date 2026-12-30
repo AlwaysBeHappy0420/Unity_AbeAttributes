@@ -314,6 +314,12 @@ namespace AbeAttributes.Editor
                     return _lastResults;
                 }
                 catch (TargetInvocationException exception)
+                    when (exception.InnerException is UnityEngine.ExitGUIException)
+                {
+                    // Not an error: Unity uses it to leave the current GUI event.
+                    throw exception.InnerException;
+                }
+                catch (TargetInvocationException exception)
                 {
                     UnityEngine.Debug.LogException(
                         exception.InnerException
@@ -386,6 +392,12 @@ namespace AbeAttributes.Editor
                         results.Add(
                             result);
                     }
+                }
+                catch (TargetInvocationException exception)
+                    when (exception.InnerException is UnityEngine.ExitGUIException)
+                {
+                    // Not an error: Unity uses it to leave the current GUI event.
+                    throw exception.InnerException;
                 }
                 catch (TargetInvocationException exception)
                 {

@@ -17,26 +17,40 @@ namespace AbeAttributes.Editor
         private readonly List<AbeStateUpdater>
             _stateUpdaters;
 
-        private readonly AbeValidatorProcessor
-            _validatorProcessor;
-
         private readonly Dictionary<string, SavedBool>
             _savedBools =
                 new Dictionary<string, SavedBool>();
 
         private readonly string _stateKeyPrefix;
 
-        private string _serializedStructureSignature;
+        // Actions that change the structure, such as removing a list element. They run
+        // after drawing, so the controls of the current GUI event stay the same.
+        private readonly List<Action> _deferredActions =
+            new List<Action>();
 
-        internal AbeDrawerLocator DrawerLocator { get; }
+        // Edited property -> true when the value was written past the SerializedObject.
+        private readonly Dictionary<AbeProperty, bool> _changedProperties =
+            new Dictionary<AbeProperty, bool>();
 
         public SerializedObject SerializedObject { get; }
 
-        public UnityEngine.Object[] Targets =>
-            SerializedObject.targetObjects;
+        public UnityEngine.Object[] Targets { get; }
 
-        public UnityEngine.Object Target =>
-            SerializedObject.targetObject;
+        public UnityEngine.Object Target { get; }
+
+        /// <summary>Goes up whenever values may have changed. Used to refresh caches.</summary>
+        internal int DrawVersion { get; private set; }
+
+        /// <summary>True outside of GUI code and during the Layout event.</summary>
+        internal bool IsLayoutPass =>
+            Event.current == null ||
+            Event.current.type == EventType.Layout;
+
+        /// <summary>
+        /// True when some values are not serialized. They can change at any time in play
+        /// mode without Unity noticing.
+        /// </summary>
+        internal bool HasLiveValues { get; private set; }
 
         public Type TargetType =>
             Target?.GetType();
@@ -52,21 +66,22 @@ namespace AbeAttributes.Editor
                 ?? throw new ArgumentNullException(
                     nameof(serializedObject));
 
+            // Both create a new object on every call.
+            Targets =
+                SerializedObject.targetObjects;
+
+            Target =
+                SerializedObject.targetObject;
+
             _stateKeyPrefix =
                 BuildStateKeyPrefix(
                     SerializedObject.targetObjects);
-
-            DrawerLocator =
-                new AbeDrawerLocator();
 
             _processors =
                 AbePropertyProcessorLocator.CreateAll();
 
             _stateUpdaters =
                 AbeStateUpdaterLocator.CreateAll();
-
-            _validatorProcessor =
-                new AbeValidatorProcessor();
 
             Build();
         }
@@ -79,7 +94,17 @@ namespace AbeAttributes.Editor
         {
             SerializedObject.Update();
 
-            EnsureStructure();
+            DrawVersion++;
+
+            if (IsLayoutPass)
+            {
+                for (int i = 0;
+                     i < _roots.Count;
+                     i++)
+                {
+                    _roots[i].RefreshStructure();
+                }
+            }
         }
 
         public void Draw()
@@ -102,51 +127,153 @@ namespace AbeAttributes.Editor
 
         public void EndDraw()
         {
-            SerializedObject.ApplyModifiedProperties();
+            bool applied =
+                SerializedObject.ApplyModifiedProperties();
+
+            if (_deferredActions.Count > 0)
+            {
+                Action[] actions =
+                    _deferredActions.ToArray();
+
+                _deferredActions.Clear();
+
+                for (int i = 0;
+                     i < actions.Length;
+                     i++)
+                {
+                    actions[i]();
+                }
+
+                applied |=
+                    SerializedObject.ApplyModifiedProperties();
+            }
+
+            DrawVersion++;
+
+            InvokeValueChanged(
+                applied);
+        }
+
+        /// <summary>
+        /// Runs an action after the current GUI event is drawn. Use it from drawers for
+        /// everything that adds, removes or moves properties.
+        /// </summary>
+        public void Defer(
+            Action action)
+        {
+            if (action != null)
+            {
+                _deferredActions.Add(
+                    action);
+            }
+        }
+
+        // ================================================================
+        // Value Changed
+        // ================================================================
+
+        /// <summary>
+        /// Called when a value is set from code. direct is true when the value is already
+        /// in the object, so that ApplyModifiedProperties will not report it.
+        /// </summary>
+        internal void NotifyChanged(
+            AbeProperty property,
+            bool direct)
+        {
+            for (AbeProperty current = property;
+                 current != null;
+                 current = current.Parent)
+            {
+                MarkChanged(
+                    current,
+                    direct);
+            }
+        }
+
+        /// <summary>
+        /// Called when a control inside of the property reported a change. This includes
+        /// foldouts, so it only counts when the SerializedObject was modified as well.
+        /// </summary>
+        internal void NotifyDrawChanged(
+            AbeProperty property)
+        {
+            MarkChanged(
+                property,
+                false);
+        }
+
+        private void MarkChanged(
+            AbeProperty property,
+            bool direct)
+        {
+            if (!property.HasAttribute<OnValueChangedAttribute>())
+            {
+                return;
+            }
+
+            _changedProperties.TryGetValue(
+                property,
+                out bool wasDirect);
+
+            _changedProperties[property] =
+                wasDirect || direct;
+        }
+
+        private void InvokeValueChanged(
+            bool applied)
+        {
+            if (_changedProperties.Count == 0)
+            {
+                return;
+            }
+
+            KeyValuePair<AbeProperty, bool>[] changed =
+                new KeyValuePair<AbeProperty, bool>[_changedProperties.Count];
+
+            ((ICollection<KeyValuePair<AbeProperty, bool>>)_changedProperties)
+                .CopyTo(
+                    changed,
+                    0);
+
+            _changedProperties.Clear();
+
+            for (int i = 0;
+                 i < changed.Length;
+                 i++)
+            {
+                if (applied ||
+                    changed[i].Value)
+                {
+                    AbeValueChangedInvoker.Invoke(
+                        changed[i].Key);
+                }
+            }
         }
 
         // ================================================================
         // Runtime Property Processing
         // ================================================================
 
-        internal bool ProcessRuntime(
+        /// <summary>Updates visibility, limits and messages of one property.</summary>
+        internal void UpdateRuntimeState(
             AbeProperty property)
         {
-            if (property == null)
-            {
-                return false;
-            }
-
-            // ============================================================
-            // State
-            // ============================================================
-
-            property.State.Reset();
-
             UpdateState(
                 property);
 
             if (!property.State.Visible)
             {
-                return false;
+                return;
             }
 
-            // ============================================================
-            // Validation
-            // ============================================================
-
-            _validatorProcessor.Process(
+            AbeValidatorProcessor.Constrain(
                 property);
 
-            // ============================================================
-            // Mixed Value
-            // ============================================================
+            AbeValidatorProcessor.Validate(
+                property);
 
             property.State.HasMultipleDifferentValues =
-                property.ValueEntry
-                    .HasMultipleDifferentValues;
-
-            return true;
+                property.HasMixedValue;
         }
 
         internal void UpdateState(
@@ -156,6 +283,8 @@ namespace AbeAttributes.Editor
             {
                 return;
             }
+
+            property.State.Reset();
 
             for (int i = 0;
                  i < _stateUpdaters.Count;
@@ -255,8 +384,13 @@ namespace AbeAttributes.Editor
                 return "Abe:none";
             }
 
+#if UNITY_6000_3_OR_NEWER
             List<EntityId> ids =
                 new List<EntityId>();
+#else
+            List<int> ids =
+                new List<int>();
+#endif
 
             foreach (UnityEngine.Object target
                      in targets)
@@ -266,8 +400,13 @@ namespace AbeAttributes.Editor
                     continue;
                 }
 
+#if UNITY_6000_3_OR_NEWER
                 ids.Add(
                     target.GetEntityId());
+#else
+                ids.Add(
+                    target.GetInstanceID());
+#endif
             }
 
             ids.Sort();
@@ -298,15 +437,19 @@ namespace AbeAttributes.Editor
 
             BuildSerializedRoots();
 
+            int serializedCount =
+                _roots.Count;
+
             BuildNonSerializedFields();
             BuildNativeProperties();
+
+            HasLiveValues =
+                _roots.Count > serializedCount;
+
             BuildMethods();
 
             ProcessProperties(
                 _roots);
-
-            _serializedStructureSignature =
-                CalculateSerializedStructureSignature();
         }
 
         // ================================================================
@@ -400,18 +543,14 @@ namespace AbeAttributes.Editor
                     continue;
                 }
 
-                if (field.IsStatic)
+                if (!AbeAttributeUtility
+                    .ShowsNonSerializedField(field))
                 {
                     continue;
                 }
 
                 if (SerializedObject.FindProperty(
                         field.Name) != null)
-                {
-                    continue;
-                }
-
-                if (!field.IsPublic)
                 {
                     continue;
                 }
@@ -510,53 +649,6 @@ namespace AbeAttributes.Editor
         }
 
         // ================================================================
-        // Structure
-        // ================================================================
-
-        private void EnsureStructure()
-        {
-            string current =
-                CalculateSerializedStructureSignature();
-
-            if (!string.Equals(
-                current,
-                _serializedStructureSignature,
-                StringComparison.Ordinal))
-            {
-                Build();
-            }
-        }
-
-        private string CalculateSerializedStructureSignature()
-        {
-            var sb = new System.Text.StringBuilder();
-
-            SerializedProperty iterator = SerializedObject.GetIterator();
-            if (!iterator.NextVisible(true))
-                return string.Empty;
-
-            do
-            {
-                // 遍历所有层级中的数组,记录 size
-                if (iterator.depth == 0)
-                {
-                    sb.Append(iterator.propertyPath).Append(':')
-                      .Append(iterator.propertyType).Append(':')
-                      .Append(iterator.hasVisibleChildren).Append(':')
-                      .Append(iterator.isArray).Append('|');
-                }
-
-                if (iterator.isArray && iterator.propertyType != SerializedPropertyType.String)
-                {
-                    sb.Append(iterator.propertyPath).Append("#")
-                      .Append(iterator.arraySize).Append('|');
-                }
-            } while (iterator.NextVisible(true)); // true: 进入子层级,才能看到嵌套数组
-
-            return sb.ToString();
-        }
-
-        // ================================================================
         // Mutable Roots
         // ================================================================
 
@@ -589,6 +681,8 @@ namespace AbeAttributes.Editor
             _roots.Clear();
 
             _savedBools.Clear();
+            _deferredActions.Clear();
+            _changedProperties.Clear();
         }
     }
 }

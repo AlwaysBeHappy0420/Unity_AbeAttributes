@@ -18,6 +18,28 @@ namespace AbeAttributes.Editor
                 ?? string.Empty;
         }
 
+        /// <summary>
+        /// Reads UI state of a drawer, such as an open foldout. It is kept until the
+        /// editor closes.
+        /// </summary>
+        public bool GetBool(
+            string key,
+            bool defaultValue = false)
+        {
+            return GetSavedBool(
+                key,
+                defaultValue).value;
+        }
+
+        public void SetBool(
+            string key,
+            bool value)
+        {
+            GetSavedBool(
+                key,
+                false).value = value;
+        }
+
         internal SavedBool GetSavedBool(
             string key,
             bool defaultValue)

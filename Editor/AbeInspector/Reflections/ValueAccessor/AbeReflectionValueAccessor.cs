@@ -10,6 +10,8 @@ namespace AbeAttributes.Editor
         private readonly AbeValueEntry _entry;
         private readonly AbeProperty _property;
 
+        public string ReadError { get; private set; }
+
         public AbeReflectionValueAccessor(
             AbeValueEntry entry,
             AbeProperty property)
@@ -56,9 +58,26 @@ namespace AbeAttributes.Editor
                 return null;
             }
 
-            return AbeReflectionUtility.GetValue(
-                owner,
-                member);
+            // A getter can throw, for example when it needs play mode. That must not
+            // break the rest of the Inspector.
+            try
+            {
+                ReadError = null;
+
+                return AbeReflectionUtility.GetValue(
+                    owner,
+                    member);
+            }
+            catch (TargetInvocationException exception)
+            {
+                Exception inner =
+                    exception.InnerException ?? exception;
+
+                ReadError =
+                    inner.GetType().Name + ": " + inner.Message;
+
+                return null;
+            }
         }
 
         // ================================================================

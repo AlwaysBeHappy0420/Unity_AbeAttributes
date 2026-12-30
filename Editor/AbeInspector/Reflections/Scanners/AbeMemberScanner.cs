@@ -196,124 +196,130 @@ namespace AbeAttributes.Editor
         }
 
         // ================================================================
-        // Field Lookup
+        // Named Lookup
+        //
+        // Conditions and dynamic values look members up by name on every
+        // Inspector event, so hits and misses are both cached.
         // ================================================================
 
-        public static FieldInfo FindField(
-            Type type,
-            string name)
+        private const BindingFlags DeclaredMembers =
+            BindingFlags.Instance
+            | BindingFlags.Static
+            | BindingFlags.Public
+            | BindingFlags.NonPublic
+            | BindingFlags.DeclaredOnly;
+
+        private static readonly Dictionary<(Type, string), FieldInfo> NamedFields =
+            new Dictionary<(Type, string), FieldInfo>();
+
+        private static readonly Dictionary<(Type, string), PropertyInfo> NamedProperties =
+            new Dictionary<(Type, string), PropertyInfo>();
+
+        private static readonly Dictionary<(Type, string), MethodInfo> NamedMethods =
+            new Dictionary<(Type, string), MethodInfo>();
+
+        private static readonly Dictionary<(Type, string), MemberInfo> NamedDirectMembers =
+            new Dictionary<(Type, string), MemberInfo>();
+
+        public static FieldInfo FindField(Type type, string name)
         {
-            if (type == null ||
-                string.IsNullOrEmpty(name))
-            {
+            return Lookup(NamedFields, type, name, FindDeclaredField);
+        }
+
+        public static PropertyInfo FindProperty(Type type, string name)
+        {
+            return Lookup(NamedProperties, type, name, FindDeclaredProperty);
+        }
+
+        /// <summary>
+        /// Finds a method by name. When it is overloaded, the overload with the fewest
+        /// parameters wins.
+        /// </summary>
+        public static MethodInfo GetMethod(Type type, string name)
+        {
+            return Lookup(NamedMethods, type, name, FindDeclaredMethod);
+        }
+
+        public static MemberInfo FindFieldOrProperty(Type type, string name)
+        {
+            return FindField(type, name) ?? (MemberInfo)FindProperty(type, name);
+        }
+
+        /// <summary>
+        /// Same as <see cref="FindFieldOrProperty"/>, but the most derived type wins even
+        /// when a base class has a field with the same name.
+        /// </summary>
+        public static MemberInfo FindDirectMember(Type type, string name)
+        {
+            return Lookup(
+                NamedDirectMembers,
+                type,
+                name,
+                (current, member) =>
+                    FindDeclaredField(current, member)
+                    ?? (MemberInfo)FindDeclaredProperty(current, member));
+        }
+
+        private static T Lookup<T>(
+            Dictionary<(Type, string), T> cache,
+            Type type,
+            string name,
+            Func<Type, string, T> findDeclared)
+            where T : MemberInfo
+        {
+            if (type == null || string.IsNullOrEmpty(name))
                 return null;
-            }
 
-            for (Type current = type;
-                 current != null;
-                 current = current.BaseType)
+            (Type, string) key = (type, name);
+
+            if (cache.TryGetValue(key, out T cached))
+                return cached;
+
+            T result = null;
+
+            for (Type current = type; current != null && result == null; current = current.BaseType)
+                result = findDeclared(current, name);
+
+            cache[key] = result;
+            return result;
+        }
+
+        private static FieldInfo FindDeclaredField(Type type, string name)
+        {
+            return type.GetField(name, DeclaredMembers);
+        }
+
+        private static PropertyInfo FindDeclaredProperty(Type type, string name)
+        {
+            PropertyInfo[] properties = type.GetProperties(DeclaredMembers);
+
+            for (int i = 0; i < properties.Length; i++)
             {
-                FieldInfo field =
-                    current.GetField(
-                        name,
-                        BindingFlags.Instance
-                        | BindingFlags.Static
-                        | BindingFlags.Public
-                        | BindingFlags.NonPublic);
-
-                if (field != null)
-                {
-                    return field;
-                }
+                if (properties[i].Name == name && properties[i].GetIndexParameters().Length == 0)
+                    return properties[i];
             }
 
             return null;
         }
 
-        // ================================================================
-        // Property Lookup
-        // ================================================================
-
-        public static PropertyInfo FindProperty(
-            Type type,
-            string name)
+        private static MethodInfo FindDeclaredMethod(Type type, string name)
         {
-            if (type == null ||
-                string.IsNullOrEmpty(name))
-            {
-                return null;
-            }
+            MethodInfo[] methods = type.GetMethods(DeclaredMembers);
+            MethodInfo best = null;
 
-            for (Type current = type;
-                 current != null;
-                 current = current.BaseType)
+            for (int i = 0; i < methods.Length; i++)
             {
-                PropertyInfo property =
-                    current.GetProperty(
-                        name,
-                        BindingFlags.Instance
-                        | BindingFlags.Static
-                        | BindingFlags.Public
-                        | BindingFlags.NonPublic);
+                if (methods[i].Name != name)
+                    continue;
 
-                if (property != null)
+                if (best == null ||
+                    methods[i].GetParameters().Length < best.GetParameters().Length)
                 {
-                    return property;
+                    best = methods[i];
                 }
             }
 
-            return null;
-        }
-
-        // ================================================================
-        // Method Lookup
-        // ================================================================
-
-        public static MethodInfo GetMethod(
-            Type type,
-            string name)
-        {
-            if (type == null ||
-                string.IsNullOrEmpty(name))
-            {
-                return null;
-            }
-
-            for (Type current = type;
-                 current != null;
-                 current = current.BaseType)
-            {
-                MethodInfo method =
-                    current.GetMethod(
-                        name,
-                        BindingFlags.Instance
-                        | BindingFlags.Static
-                        | BindingFlags.Public
-                        | BindingFlags.NonPublic);
-
-                if (method != null)
-                {
-                    return method;
-                }
-            }
-
-            return null;
-        }
-
-        // ================================================================
-        // Field / Property Lookup
-        // ================================================================
-
-        public static MemberInfo FindFieldOrProperty(
-            Type type,
-            string name)
-        {
-            return FindField(
-                       type,
-                       name)
-                   ?? (MemberInfo)FindProperty(
-                       type,
-                       name);
+            return best;
         }
 
         // ================================================================

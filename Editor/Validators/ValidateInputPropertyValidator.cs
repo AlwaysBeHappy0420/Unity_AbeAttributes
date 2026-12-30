@@ -1,202 +1,113 @@
 using System;
 using System.Reflection;
 using UnityEditor;
-using UnityEngine;
 
 namespace AbeAttributes.Editor
 {
-    public sealed class ValidateInputPropertyValidator
-        : AbePropertyValidator
+    public sealed class ValidateInputPropertyValidator : AbeValidator<ValidateInputAttribute>
     {
-        public override void Validate(
-            AbeProperty property)
+        protected override void Validate(AbeProperty property, ValidateInputAttribute attribute)
         {
-            if (property == null)
-            {
+            object owner = property.OwnerObject;
+
+            if (owner == null)
                 return;
-            }
 
-            ValidateInputAttribute attribute =
-                property.GetAttribute<
-                    ValidateInputAttribute>();
-
-            if (attribute == null)
-            {
-                return;
-            }
-
-            object target =
-                property.TargetObject;
-
-            if (target == null)
-            {
-                return;
-            }
-
-            MethodInfo method =
-                AbeReflectionUtility.GetMethod(
-                    target,
-                    attribute.CallbackName);
+            MethodInfo method = AbeReflectionUtility.GetMethod(owner, attribute.CallbackName);
 
             if (method == null)
             {
-                AbeEditorGUI.HelpBox_Layout(
-                    $"ValidateInput callback " +
-                    $"'{attribute.CallbackName}' " +
-                    $"was not found on " +
-                    $"{target.GetType().Name}.",
-                    MessageType.Error);
+                property.State.AddError(
+                    "ValidateInput callback '" + attribute.CallbackName + "' was not found on " +
+                    owner.GetType().Name + ".");
 
                 return;
             }
-
-            ParameterInfo[] parameters =
-                method.GetParameters();
 
             if (method.ReturnType != typeof(bool))
             {
-                AbeEditorGUI.HelpBox_Layout(
-                    $"ValidateInput callback " +
-                    $"'{method.Name}' must return bool.",
-                    MessageType.Error);
-
+                property.State.AddError("ValidateInput callback '" + method.Name + "' must return bool.");
                 return;
             }
 
-            if (parameters.Length == 0)
+            ParameterInfo[] parameters = method.GetParameters();
+
+            if (parameters.Length > 1)
             {
-                ValidateWithoutParameter(
-                    property,
-                    method,
-                    target,
-                    attribute);
+                property.State.AddError(
+                    "ValidateInput callback '" + method.Name + "' must have zero or one parameter.");
 
                 return;
             }
+
+            object[] arguments = null;
 
             if (parameters.Length == 1)
             {
-                ValidateWithParameter(
-                    property,
-                    method,
-                    target,
-                    parameters[0],
-                    attribute);
+                Type parameterType = parameters[0].ParameterType;
 
+                if (!parameterType.IsAssignableFrom(property.ValueType))
+                {
+                    if (!IsHandledByOtherLevel(property, parameterType))
+                    {
+                        property.State.AddError(
+                            "ValidateInput callback '" + method.Name + "' expects " + parameterType.Name +
+                            ", but property '" + property.Name + "' is " + property.ValueType.Name + ".");
+                    }
+
+                    return;
+                }
+
+                arguments = new[] { property.GetValue() };
+            }
+            else if (property.IsCollectionElement)
+            {
+                // Without a parameter the callback cannot tell elements apart, and the list
+                // itself already ran it.
                 return;
             }
 
-            AbeEditorGUI.HelpBox_Layout(
-                $"ValidateInput callback " +
-                $"'{method.Name}' must have " +
-                $"zero or one parameter.",
-                MessageType.Error);
-        }
-
-        private void ValidateWithoutParameter(
-            AbeProperty property,
-            MethodInfo method,
-            object target,
-            ValidateInputAttribute attribute)
-        {
             bool valid;
 
             try
             {
-                valid =
-                    (bool)method.Invoke(
-                        target,
-                        null);
+                valid = (bool)method.Invoke(method.IsStatic ? null : owner, arguments);
             }
             catch (Exception exception)
             {
-                AbeEditorGUI.HelpBox_Layout(
-                    $"ValidateInput callback " +
-                    $"'{method.Name}' threw an exception:\n" +
-                    exception.InnerException?.Message
-                    ?? exception.Message,
-                    MessageType.Error);
+                Exception inner = exception is TargetInvocationException && exception.InnerException != null
+                    ? exception.InnerException
+                    : exception;
+
+                property.State.AddError(
+                    "ValidateInput callback '" + method.Name + "' threw an exception:\n" + inner.Message);
 
                 return;
             }
 
             if (!valid)
             {
-                ShowMessage(
-                    property,
-                    attribute);
+                property.State.AddMessage(
+                    string.IsNullOrEmpty(attribute.Message)
+                        ? property.Name + " is invalid."
+                        : attribute.Message,
+                    MessageType.Warning);
             }
         }
 
-        private void ValidateWithParameter(
-            AbeProperty property,
-            MethodInfo method,
-            object target,
-            ParameterInfo parameter,
-            ValidateInputAttribute attribute)
+        // The attribute sits on both the list and its elements. A callback that takes the
+        // element type is run by the elements, one that takes the list by the list.
+        private static bool IsHandledByOtherLevel(AbeProperty property, Type parameterType)
         {
-            Type valueType =
-                property.Info.ValueType;
-
-            if (!parameter.ParameterType.IsAssignableFrom(
-                    valueType))
+            if (property.IsCollection)
             {
-                AbeEditorGUI.HelpBox_Layout(
-                    $"ValidateInput callback " +
-                    $"'{method.Name}' expects " +
-                    $"{parameter.ParameterType.Name}, " +
-                    $"but property '{property.Name}' " +
-                    $"is {valueType.Name}.",
-                    MessageType.Error);
-
-                return;
+                Type elementType = AbeCollectionUtility.GetElementType(property.ValueType);
+                return elementType != null && parameterType.IsAssignableFrom(elementType);
             }
 
-            object value =
-                property.ValueEntry.GetValue();
-
-            bool valid;
-
-            try
-            {
-                valid =
-                    (bool)method.Invoke(
-                        target,
-                        new[] { value });
-            }
-            catch (Exception exception)
-            {
-                AbeEditorGUI.HelpBox_Layout(
-                    $"ValidateInput callback " +
-                    $"'{method.Name}' threw an exception:\n" +
-                    exception.InnerException?.Message
-                    ?? exception.Message,
-                    MessageType.Error);
-
-                return;
-            }
-
-            if (!valid)
-            {
-                ShowMessage(
-                    property,
-                    attribute);
-            }
-        }
-
-        private void ShowMessage(
-            AbeProperty property,
-            ValidateInputAttribute attribute)
-        {
-            string message =
-                string.IsNullOrEmpty(
-                    attribute.Message)
-                    ? $"{property.Name} is invalid."
-                    : attribute.Message;
-
-            AbeEditorGUI.HelpBox_Layout(
-                message,
-                MessageType.Warning);
+            return property.IsCollectionElement &&
+                   property.Parent != null &&
+                   parameterType.IsAssignableFrom(property.Parent.ValueType);
         }
     }
 }

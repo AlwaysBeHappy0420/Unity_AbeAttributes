@@ -1,90 +1,56 @@
+using System.Collections.Generic;
+using UnityEditor;
 using UnityEngine;
 
 namespace AbeAttributes.Editor
 {
-    // ====================================================================
-    // Box
-    // ====================================================================
-
     [AbeDrawerPriority(80)]
-    public sealed class GroupStartBoxDrawer
-        : AbeGroupDrawer<GroupStartAttribute>
+    public sealed class GroupStartDrawer : AbeGroupDrawer<GroupStartAttribute>
     {
         protected override void DrawGroupPropertyLayout(
             AbeProperty property,
             GUIContent label,
             GroupStartAttribute attribute)
         {
-            if (attribute.Style != GroupStyle.Box)
+            if (attribute.Style == GroupStyle.Box)
             {
-                CallNextDrawer(
-                    property,
-                    label);
-
+                AbeEditorGUI.BeginBoxGroup_Layout(attribute.Name);
+                DrawChildren(property);
+                AbeEditorGUI.EndBoxGroup_Layout();
                 return;
             }
 
-            AbeGroupDrawerUtility.AbeBoxGroupDrawerUtility.Draw(
-                property,
-                attribute.Name);
+            EditorGUILayout.BeginVertical();
+            EditorGUILayout.LabelField(attribute.Name, EditorStyles.boldLabel);
+
+            if (attribute.Style == GroupStyle.Horizontal)
+                DrawChildrenHorizontal(property.Children);
+            else
+                DrawChildren(property);
+
+            EditorGUILayout.EndVertical();
         }
-    }
 
-    // ====================================================================
-    // Vertical
-    // ====================================================================
-
-    [AbeDrawerPriority(80)]
-    public sealed class GroupStartVerticalDrawer
-        : AbeGroupDrawer<GroupStartAttribute>
-    {
-        protected override void DrawGroupPropertyLayout(
-            AbeProperty property,
-            GUIContent label,
-            GroupStartAttribute attribute)
+        private static void DrawChildrenHorizontal(IReadOnlyList<AbeProperty> children)
         {
-            if (attribute.Style != GroupStyle.Vertical)
-            {
-                CallNextDrawer(
-                    property,
-                    label);
-
+            if (children.Count == 0)
                 return;
+
+            float oldLabelWidth = EditorGUIUtility.labelWidth;
+
+            // The normal label width would leave no room for the fields.
+            EditorGUIUtility.labelWidth = oldLabelWidth / children.Count;
+            EditorGUILayout.BeginHorizontal();
+
+            for (int i = 0; i < children.Count; i++)
+            {
+                EditorGUILayout.BeginVertical();
+                children[i].Draw();
+                EditorGUILayout.EndVertical();
             }
 
-            AbeGroupDrawerUtility.AbeVerticalGroupDrawerUtility.Draw(
-                property,
-                attribute.Name);
+            EditorGUILayout.EndHorizontal();
+            EditorGUIUtility.labelWidth = oldLabelWidth;
         }
     }
-
-    // ====================================================================
-    // Horizontal
-    // ====================================================================
-
-    [AbeDrawerPriority(80)]
-    public sealed class GroupStartHorizontalDrawer
-        : AbeGroupDrawer<GroupStartAttribute>
-    {
-        protected override void DrawGroupPropertyLayout(
-            AbeProperty property,
-            GUIContent label,
-            GroupStartAttribute attribute)
-        {
-            if (attribute.Style != GroupStyle.Horizontal)
-            {
-                CallNextDrawer(
-                    property,
-                    label);
-
-                return;
-            }
-
-            AbeGroupDrawerUtility.AbeHorizontalGroupDrawerUtility.Draw(
-                property,
-                attribute.Name);
-        }
-    }
-
-
 }

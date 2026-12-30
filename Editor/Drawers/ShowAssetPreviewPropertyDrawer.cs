@@ -13,6 +13,15 @@ namespace AbeAttributes.Editor
             GUIContent label,
             ShowAssetPreviewAttribute attribute)
         {
+            if (property.IsCollection)
+            {
+                CallNextDrawer(
+                    property,
+                    label);
+
+                return;
+            }
+
             SerializedProperty serializedProperty =
                 property.SerializedProperty;
 

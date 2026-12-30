@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 
@@ -13,6 +12,15 @@ namespace AbeAttributes.Editor
             GUIContent label,
             ProgressBarAttribute attribute)
         {
+            if (property.IsCollection)
+            {
+                CallNextDrawer(
+                    property,
+                    label);
+
+                return;
+            }
+
             Type valueType =
                 property.Info.ValueType;
 
@@ -42,7 +50,7 @@ namespace AbeAttributes.Editor
                     $"The provided dynamic max value for " +
                     $"the progress bar is not correct. " +
                     $"Please check if the " +
-                    $"'{nameof(attribute.MaxValueName)}' " +
+                    $"'{attribute.MaxValueName}' " +
                     $"is correct, or the return type is float/int",
                     MessageType.Warning,
                     context: property.Tree.Target);
@@ -82,6 +90,11 @@ namespace AbeAttributes.Editor
 
             Color labelColor =
                 Color.white;
+
+            using var scope =
+                new AbePropertyScope(
+                    property,
+                    label);
 
             Rect rect =
                 EditorGUILayout.GetControlRect();
@@ -128,6 +141,14 @@ namespace AbeAttributes.Editor
             int controlId =
                 GUIUtility.GetControlID(
                     FocusType.Keyboard);
+
+            // The bar handles the mouse itself, so ReadOnly and EnableIf have to be
+            // checked here.
+            if (!GUI.enabled ||
+                !property.CanWrite)
+            {
+                return;
+            }
 
             Event currentEvent =
                 Event.current;
@@ -205,55 +226,13 @@ namespace AbeAttributes.Editor
                 return attribute.MaxValue;
             }
 
-            object target =
-                property.Tree.Target;
-
-            if (target == null)
-            {
-                return null;
-            }
-
-            FieldInfo field =
-                AbeReflectionUtility.FindField(
-                    target.GetType(),
-                    attribute.MaxValueName);
-
-            if (field != null)
-            {
-                return field.GetValue(target);
-            }
-
-            PropertyInfo propertyInfo =
-                AbeReflectionUtility.FindProperty(
-                    target.GetType(),
-                    attribute.MaxValueName);
-
-            if (propertyInfo != null &&
-                propertyInfo.GetIndexParameters().Length == 0)
-            {
-                return AbeReflectionUtility.GetValue(
-                    target,
-                    propertyInfo);
-            }
-
-            MethodInfo method =
-                AbeReflectionUtility.GetMethod(
-                    target,
-                    attribute.MaxValueName);
-
-            if (method != null &&
-                method.GetParameters().Length == 0 &&
-                (method.ReturnType == typeof(float) ||
-                 method.ReturnType == typeof(int)))
-            {
-                return method.Invoke(
-                    method.IsStatic
-                        ? null
-                        : target,
-                    null);
-            }
-
-            return null;
+            return AbeMemberResolver.TryReadUpwards(
+                property,
+                attribute.MaxValueName,
+                out object value,
+                out _)
+                ? value
+                : null;
         }
 
         private void DrawBar(

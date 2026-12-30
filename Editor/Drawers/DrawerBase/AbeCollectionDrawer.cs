@@ -21,9 +21,6 @@ namespace AbeAttributes.Editor
 
         private static class Layout
         {
-            // Serialized Collection
-            public static float HeaderHeight = EditorGUIUtility.singleLineHeight;
-
             // Native Collection
             public static float NativeHeaderHeight = EditorGUIUtility.singleLineHeight;
             public const float NativeSizeWidth = 30f;
@@ -40,9 +37,9 @@ namespace AbeAttributes.Editor
             // Background
             public const float BackgroundMinFactor = 0.25f;
             public const float BackgroundFactor = 0.5f;
-            public const float ElementMinFactor = 0.4f;
-            public const float ElementFactor = 0.65f;
         }
+
+        private readonly AbeSerializedListView _serializedList = new AbeSerializedListView();
 
         // ================================================================
         // Entry
@@ -55,6 +52,13 @@ namespace AbeAttributes.Editor
 
             Type valueType = property.ValueEntry.ValueType;
             SerializedProperty sp = property.SerializedProperty;
+
+            // Not serialized, so there is nothing to edit. Still useful with ShowInInspector.
+            if (sp == null && typeof(IDictionary).IsAssignableFrom(valueType))
+            {
+                DrawReadOnlyDictionary(property, label);
+                return;
+            }
 
             // Unity 6.6+ handles Dictionary serialization and Inspector drawing.
             // Do not route dictionaries through Abe's native collection drawer.
@@ -94,19 +98,39 @@ namespace AbeAttributes.Editor
 
         private static void DrawSerializedDictionary(SerializedProperty sp, GUIContent label)
         {
-            if (sp == null)
-            {
-                EditorGUILayout.HelpBox(
-                    "Unity Dictionary drawing requires a serialized Dictionary field. Add [SerializeField] to the field.",
-                    MessageType.Warning);
-                return;
-            }
-
             float height = EditorGUI.GetPropertyHeight(sp, label, true);
             Rect rect = EditorGUILayout.GetControlRect(false, height);
 
             // Let Unity draw and manage the dictionary's native Key/Value UI.
             EditorGUI.PropertyField(rect, sp, label, true);
+        }
+
+        private static void DrawReadOnlyDictionary(AbeProperty property, GUIContent label)
+        {
+            AbeEditorGUI.DrawDecorators(property);
+
+            if (!(property.GetValue() is IDictionary dictionary))
+            {
+                EditorGUILayout.LabelField(label, new GUIContent(property.ValueEntry.ReadError ?? "null"));
+                return;
+            }
+
+            bool expanded = property.Context.GetBool("dictionary.expanded");
+            GUIContent header = new GUIContent(label.text + " (" + dictionary.Count + ")", label.tooltip);
+            bool newExpanded = AbeEditorGUI.Foldout(EditorGUILayout.GetControlRect(), expanded, header);
+
+            if (newExpanded != expanded)
+                property.Context.SetBool("dictionary.expanded", newExpanded);
+
+            if (!expanded)
+                return;
+
+            EditorGUI.indentLevel++;
+
+            foreach (DictionaryEntry entry in dictionary)
+                EditorGUILayout.LabelField(entry.Key.ToString(), entry.Value?.ToString() ?? "null");
+
+            EditorGUI.indentLevel--;
         }
 
         // ================================================================
@@ -116,8 +140,13 @@ namespace AbeAttributes.Editor
 
         private void DrawSerializedCollection(AbeProperty property, SerializedProperty sp, GUIContent label)
         {
-            if (sp == null)
+            // Unity's list does not know Abe, so attributes on or inside the elements would
+            // be ignored. Use it only when there are none.
+            if (property.DrawsAbeChildren)
+            {
+                _serializedList.Draw(property, label);
                 return;
+            }
 
             int oldSize = sp.arraySize;
 
@@ -144,7 +173,7 @@ namespace AbeAttributes.Editor
         // Multi Object Drop
         // ================================================================
 
-        private void HandleMultiObjectDrop(AbeProperty property, SerializedProperty sp, Rect dropRect)
+        internal static void HandleMultiObjectDrop(AbeProperty property, SerializedProperty sp, Rect dropRect)
         {
             Event e = Event.current;
 
@@ -155,7 +184,7 @@ namespace AbeAttributes.Editor
                 e.type != EventType.DragPerform)
                 return;
 
-            Type elementType = GetCollectionElementType(property.ValueEntry.ValueType);
+            Type elementType = AbeCollectionUtility.GetElementType(property.ValueEntry.ValueType);
 
             if (elementType == null ||
                 !typeof(UnityEngine.Object).IsAssignableFrom(elementType))
@@ -180,29 +209,31 @@ namespace AbeAttributes.Editor
             }
 
             DragAndDrop.AcceptDrag();
+            e.Use();
 
-            int oldSize = sp.arraySize;
-            sp.arraySize = oldSize + validCount;
+            property.Tree.Defer(() => AddDraggedObjects(property, sp, draggedObjects, elementType, validCount));
+        }
 
-            int elementIndex = oldSize;
+        private static void AddDraggedObjects(
+            AbeProperty property,
+            SerializedProperty sp,
+            UnityEngine.Object[] draggedObjects,
+            Type elementType,
+            int validCount)
+        {
+            int elementIndex = sp.arraySize;
+            sp.arraySize += validCount;
 
             for (int i = 0; i < draggedObjects.Length; i++)
             {
-                UnityEngine.Object draggedObject = draggedObjects[i];
-
-                if (!IsValidDraggedObject(draggedObject, elementType))
+                if (!IsValidDraggedObject(draggedObjects[i], elementType))
                     continue;
 
-                SerializedProperty element = sp.GetArrayElementAtIndex(elementIndex);
-                element.objectReferenceValue = draggedObject;
+                sp.GetArrayElementAtIndex(elementIndex).objectReferenceValue = draggedObjects[i];
                 elementIndex++;
             }
 
-            sp.serializedObject.ApplyModifiedProperties();
-            property.ClearChildren();
-
-            e.Use();
-            GUIUtility.ExitGUI();
+            property.Tree.NotifyChanged(property, false);
         }
 
         private static int CountValidDraggedObjects(UnityEngine.Object[] draggedObjects, Type elementType)
@@ -224,46 +255,19 @@ namespace AbeAttributes.Editor
                    elementType.IsAssignableFrom(draggedObject.GetType());
         }
 
-        private static Type GetCollectionElementType(Type collectionType)
-        {
-            if (collectionType == null)
-                return null;
-
-            if (collectionType.IsArray)
-                return collectionType.GetElementType();
-
-            if (collectionType.IsGenericType)
-            {
-                Type[] arguments = collectionType.GetGenericArguments();
-
-                if (arguments.Length > 0)
-                    return arguments[0];
-            }
-
-            Type enumerableType = collectionType.GetInterface("IEnumerable`1");
-
-            if (enumerableType != null)
-            {
-                Type[] arguments = enumerableType.GetGenericArguments();
-
-                if (arguments.Length > 0)
-                    return arguments[0];
-            }
-
-            return null;
-        }
-
         // ================================================================
         // Native Collection
         // ================================================================
 
         private void DrawNativeCollection(AbeProperty property, GUIContent label)
         {
+            AbeEditorGUI.DrawDecorators(property);
+
             int listDepth = GetListDepth(property);
 
             using (new EditorGUI.DisabledScope(!property.State.Enabled))
             {
-                DrawCollectionBackground(listDepth);
+                BeginCollectionBox(listDepth);
 
                 // ---------- Header ----------
 
@@ -292,12 +296,12 @@ namespace AbeAttributes.Editor
                     false);
 
                 bool expanded = expandedState.value;
-                bool newExpanded = EditorGUI.Foldout(foldoutRect, expanded, label, true);
+                bool newExpanded = AbeEditorGUI.Foldout(foldoutRect, expanded, label);
 
                 if (newExpanded != expanded)
                 {
+                    // Keep the state from before the click for the rest of this event.
                     expandedState.value = newExpanded;
-                    expanded = newExpanded;
                 }
 
                 bool mixedSize;
@@ -310,16 +314,13 @@ namespace AbeAttributes.Editor
                 int newSize;
 
                 using (new EditorGUI.DisabledScope(!canResize))
-                    newSize = Mathf.Max(0, EditorGUI.IntField(sizeRect, oldSize));
+                    newSize = Mathf.Max(0, EditorGUI.DelayedIntField(sizeRect, oldSize));
 
                 EditorGUI.showMixedValue = oldMixedValue;
                 EditorGUI.indentLevel = oldIndent;
 
                 if (canResize && newSize != oldSize)
-                {
-                    if (property.ValueEntry.TrySetCollectionSize(newSize))
-                        property.ClearChildren();
-                }
+                    ResizeLater(property, newSize);
 
                 // ---------- Elements ----------
 
@@ -368,29 +369,28 @@ namespace AbeAttributes.Editor
             using (new EditorGUI.DisabledScope(!canResize || oldSize <= 0))
             {
                 if (GUILayout.Button("-", EditorStyles.miniButtonLeft, GUILayout.Width(Layout.NativeButtonWidth)))
-                {
-                    if (property.ValueEntry.TrySetCollectionSize(oldSize - 1))
-                        property.ClearChildren();
-                }
+                    ResizeLater(property, oldSize - 1);
             }
 
             using (new EditorGUI.DisabledScope(!canResize))
             {
                 if (GUILayout.Button("+", EditorStyles.miniButtonRight, GUILayout.Width(Layout.NativeButtonWidth)))
-                {
-                    if (property.ValueEntry.TrySetCollectionSize(oldSize + 1))
-                        property.ClearChildren();
-                }
+                    ResizeLater(property, oldSize + 1);
             }
 
             EditorGUILayout.EndHorizontal();
+        }
+
+        private static void ResizeLater(AbeProperty property, int newSize)
+        {
+            property.Tree.Defer(() => property.ValueEntry.TrySetCollectionSize(newSize));
         }
 
         // ================================================================
         // Collection Background
         // ================================================================
 
-        private void DrawCollectionBackground(int depth)
+        internal static void BeginCollectionBox(int depth)
         {
             Color oldColor = GUI.backgroundColor;
 
@@ -405,20 +405,14 @@ namespace AbeAttributes.Editor
 
         private static bool IsCollectionProperty(AbeProperty property)
         {
-            if (property == null)
-                return false;
-
-            if (property.SerializedProperty != null)
-                return AbeCollectionUtility.IsSerializedCollection(property.SerializedProperty);
-
-            return AbeCollectionUtility.IsCollectionType(property.ValueEntry.ValueType);
+            return property != null && property.IsCollection;
         }
 
         // ================================================================
         // List Depth
         // ================================================================
 
-        private int GetListDepth(AbeProperty property)
+        internal static int GetListDepth(AbeProperty property)
         {
             int depth = 0;
             AbeProperty current = property.Parent;
@@ -438,28 +432,13 @@ namespace AbeAttributes.Editor
         // List Colors
         // ================================================================
 
-        private Color GetListBackgroundColor(int depth)
+        private static Color GetListBackgroundColor(int depth)
         {
             Color baseColor = GUI.backgroundColor;
 
             float factor = Mathf.Max(
                 Layout.BackgroundMinFactor,
                 Mathf.Pow(Layout.BackgroundFactor, depth + 1));
-
-            return new Color(
-                baseColor.r * factor,
-                baseColor.g * factor,
-                baseColor.b * factor,
-                baseColor.a);
-        }
-
-        private Color GetListElementBackgroundColor(int depth)
-        {
-            Color baseColor = GUI.backgroundColor;
-
-            float factor = Mathf.Max(
-                Layout.ElementMinFactor,
-                Mathf.Pow(Layout.ElementFactor, depth + 1));
 
             return new Color(
                 baseColor.r * factor,

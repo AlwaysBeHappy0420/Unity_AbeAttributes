@@ -21,9 +21,25 @@ namespace AbeAttributes.Editor
 
             switch (property.Kind)
             {
+                case AbePropertyKind.Group:
+                    DrawGroup(
+                        property,
+                        label);
+
+                    return;
+
                 case AbePropertyKind.Serialized:
-                case AbePropertyKind.NonSerializedField:
                 case AbePropertyKind.NativeCollectionElement:
+                    DrawValue(
+                        property,
+                        label);
+
+                    return;
+
+                case AbePropertyKind.NonSerializedField:
+                    AbeEditorGUI.DrawDecorators(
+                        property);
+
                     DrawValue(
                         property,
                         label);
@@ -39,6 +55,26 @@ namespace AbeAttributes.Editor
 
                 default:
                     return;
+            }
+        }
+
+        // A group attribute without its own drawer. Never hide the members because of it.
+        private static void DrawGroup(
+            AbeProperty property,
+            GUIContent label)
+        {
+            EditorGUILayout.LabelField(
+                label,
+                EditorStyles.boldLabel);
+
+            IReadOnlyList<AbeProperty> children =
+                property.Children;
+
+            for (int i = 0;
+                 i < children.Count;
+                 i++)
+            {
+                children[i].Draw();
             }
         }
 
@@ -59,7 +95,7 @@ namespace AbeAttributes.Editor
             }
 
             if (HasPopToConsoleManual(
-                propertyInfo))
+                property))
             {
                 DrawPopToConsoleManual(
                     property,
@@ -72,25 +108,17 @@ namespace AbeAttributes.Editor
         }
 
         private static bool HasPopToConsoleManual(
-            PropertyInfo propertyInfo)
+            AbeProperty property)
         {
-            object[] attributes =
-                propertyInfo.GetCustomAttributes(
-                    typeof(PopToConsoleAttribute),
-                    true);
+            IReadOnlyList<Attribute> attributes =
+                property.Attributes;
 
             for (int i = 0;
-                 i < attributes.Length;
+                 i < attributes.Count;
                  i++)
             {
-                if (!(attributes[i]
-                      is PopToConsoleAttribute attribute))
-                {
-                    continue;
-                }
-
-                if (attribute.Mode ==
-                    PopToConsoleMode.Manual)
+                if (attributes[i] is PopToConsoleAttribute attribute &&
+                    attribute.Mode == PopToConsoleMode.Manual)
                 {
                     return true;
                 }
@@ -145,17 +173,27 @@ namespace AbeAttributes.Editor
             object value =
                 property.ValueEntry.GetValue();
 
-            IReadOnlyList<AbeProperty> children =
-                property.Children;
+            if (property.ValueEntry.ReadError != null)
+            {
+                EditorGUILayout.LabelField(
+                    label,
+                    new GUIContent(
+                        property.ValueEntry.ReadError,
+                        property.ValueEntry.ReadError));
 
+                return;
+            }
+
+            // Building children reads every member of the value, so only do it for values
+            // that can have some.
             if (CanDrawNestedObject(
-                value,
-                children))
+                    value) &&
+                property.Children.Count > 0)
             {
                 DrawNestedObject(
                     property,
                     label,
-                    children);
+                    property.Children);
 
                 return;
             }
@@ -238,24 +276,21 @@ namespace AbeAttributes.Editor
             bool expanded =
                 expandedState.value;
 
+            // Keep the state from before the click for the rest of this event.
             Rect rect =
                 EditorGUILayout.GetControlRect(
                     true,
                     EditorGUIUtility.singleLineHeight);
 
             bool newExpanded =
-                EditorGUI.Foldout(
+                AbeEditorGUI.Foldout(
                     rect,
                     expanded,
-                    label,
-                    true);
+                    label);
 
             if (newExpanded != expanded)
             {
                 expandedState.value =
-                    newExpanded;
-
-                expanded =
                     newExpanded;
             }
 
@@ -277,16 +312,9 @@ namespace AbeAttributes.Editor
         }
 
         private static bool CanDrawNestedObject(
-            object value,
-            IReadOnlyList<AbeProperty> children)
+            object value)
         {
             if (value == null)
-            {
-                return false;
-            }
-
-            if (children == null ||
-                children.Count == 0)
             {
                 return false;
             }

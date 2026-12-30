@@ -11,7 +11,11 @@ using UnityEngine;
 #endif
 namespace AbeAttributes.Editor
 {
-    internal static class AbeValueFieldRegistry
+    /// <summary>
+    /// Fields for values that Unity does not serialize, such as method parameters and
+    /// ShowInInspector members.
+    /// </summary>
+    public static class AbeValueFieldRegistry
     {
         private sealed class ValueFieldHandler
         {
@@ -93,6 +97,31 @@ namespace AbeAttributes.Editor
         // ====================================================================
         // Registration
         // ====================================================================
+
+        /// <summary>
+        /// Adds a field for a type, or replaces the built-in one. Call it from a method
+        /// with [InitializeOnLoadMethod].
+        /// </summary>
+        public static void Register<T>(
+            Func<GUIContent, T, T> draw)
+        {
+            if (draw == null)
+            {
+                throw new ArgumentNullException(
+                    nameof(draw));
+            }
+
+            Handlers.Insert(
+                0,
+                new ValueFieldHandler(
+                    type => type == typeof(T),
+                    (label, value, type) =>
+                        draw(
+                            label,
+                            value is T typed
+                                ? typed
+                                : default)));
+        }
 
         private static void RegisterBuiltInTypes()
         {

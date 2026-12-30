@@ -1,6 +1,8 @@
 #if UNITY_EDITOR
 
 using System;
+using System.Collections.Generic;
+using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 
@@ -64,6 +66,92 @@ namespace AbeAttributes.Editor
             EditorGUI.DrawRect(
                 rect,
                 color);
+        }
+
+        // ================================================================
+        // Foldout
+        // ================================================================
+
+        /// <summary>
+        /// A foldout that also opens when the property is disabled, for example by
+        /// ReadOnly. Reading a value is always allowed.
+        /// </summary>
+        public static bool Foldout(
+            Rect rect,
+            bool expanded,
+            GUIContent label,
+            GUIStyle style = null)
+        {
+            bool oldEnabled =
+                GUI.enabled;
+
+            GUI.enabled = true;
+
+            bool result =
+                EditorGUI.Foldout(
+                    rect,
+                    expanded,
+                    label,
+                    true,
+                    style ?? EditorStyles.foldout);
+
+            GUI.enabled =
+                oldEnabled;
+
+            return result;
+        }
+
+        // ================================================================
+        // Decorators
+        // ================================================================
+
+        /// <summary>
+        /// Draws the [Header] and [Space] of a member. Unity only draws them inside of
+        /// PropertyField, so drawers with their own controls have to ask for them.
+        /// <see cref="AbePropertyScope"/> does this for you.
+        /// </summary>
+        public static void DrawDecorators(
+            AbeProperty property)
+        {
+            IReadOnlyList<PropertyAttribute> decorators =
+                property.Decorators;
+
+            for (int i = 0;
+                 i < decorators.Count;
+                 i++)
+            {
+                if (decorators[i] is HeaderAttribute header)
+                {
+                    EditorGUILayout.Space(
+                        EditorGUIUtility.singleLineHeight * 0.5f);
+
+                    EditorGUILayout.LabelField(
+                        header.header,
+                        EditorStyles.boldLabel);
+                }
+                else if (decorators[i] is SpaceAttribute space)
+                {
+                    EditorGUILayout.Space(
+                        space.height);
+                }
+            }
+        }
+
+        // ================================================================
+        // Messages
+        // ================================================================
+
+        public static void DrawMessages(
+            IReadOnlyList<AbeMessage> messages)
+        {
+            for (int i = 0;
+                 i < messages.Count;
+                 i++)
+            {
+                EditorGUILayout.HelpBox(
+                    messages[i].Text,
+                    messages[i].Type);
+            }
         }
 
         // ================================================================

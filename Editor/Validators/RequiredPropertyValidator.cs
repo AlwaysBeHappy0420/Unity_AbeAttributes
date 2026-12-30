@@ -4,138 +4,65 @@ using UnityEngine;
 
 namespace AbeAttributes.Editor
 {
-    public sealed class RequiredPropertyValidator
-        : AbePropertyValidator
+    public sealed class RequiredPropertyValidator : AbeValidator<RequiredAttribute>
     {
-        public override void Validate(
-            AbeProperty property)
+        protected override void Validate(AbeProperty property, RequiredAttribute attribute)
         {
-            RequiredAttribute attribute =
-                property.GetAttribute<RequiredAttribute>();
+            object value = property.GetValue();
 
-            if (attribute == null)
+            if (IsMissing(value))
             {
-                return;
-            }
-
-            object rawValue =
-                property.ValueEntry.GetValue();
-
-            // ============================================================
-            // Required
-            // ============================================================
-
-            if (IsNullOrUnityNull(rawValue))
-            {
-                string message =
+                property.State.AddError(
                     string.IsNullOrEmpty(attribute.Message)
                         ? property.Name + " is required"
-                        : attribute.Message;
-
-                AbeEditorGUI.HelpBox_Layout(
-                    message,
-                    MessageType.Error,
-                    context: property.Tree.Target);
+                        : attribute.Message);
 
                 return;
             }
 
-            // ============================================================
-            // No required type
-            // ============================================================
-
-            if (!attribute.HasRequiredTypes)
-            {
+            // On a list the types are checked for each element.
+            if (!attribute.HasRequiredTypes || property.IsCollection)
                 return;
-            }
 
-            // ============================================================
-            // Required type
-            // ============================================================
+            GameObject gameObject = GetGameObject(value);
 
-            if (!TryGetGameObject(
-                    rawValue,
-                    out GameObject gameObject))
+            if (gameObject == null)
             {
-                AbeEditorGUI.HelpBox_Layout(
-                    "Required type validation requires "
-                    + "a GameObject or Component",
-                    MessageType.Warning,
-                    context: property.Tree.Target);
+                property.State.AddMessage(
+                    "Required type validation requires a GameObject or Component",
+                    MessageType.Warning);
 
                 return;
             }
 
-            for (int i = 0;
-                 i < attribute.RequiredTypes.Length;
-                 i++)
+            foreach (Type requiredType in attribute.RequiredTypes)
             {
-                Type requiredType =
-                    attribute.RequiredTypes[i];
-
-                if (requiredType == null)
-                {
+                if (requiredType == null || gameObject.GetComponent(requiredType) != null)
                     continue;
-                }
 
-                if (gameObject.GetComponent(requiredType) != null)
-                {
-                    continue;
-                }
-
-                AbeEditorGUI.HelpBox_Layout(
-                    property.Name
-                    + " must have \""
-                    + requiredType.FullName
-                    + "\" or derived type",
-                    MessageType.Error,
-                    context: property.Tree.Target);
+                property.State.AddError(
+                    property.Name + " must have \"" + requiredType.FullName + "\" or derived type");
             }
         }
 
-        // ====================================================================
-        // Null
-        // ====================================================================
-
-        private static bool IsNullOrUnityNull(
-            object value)
+        private static bool IsMissing(object value)
         {
-            if (value == null)
-            {
-                return true;
-            }
-
             if (value is UnityEngine.Object unityObject)
-            {
                 return unityObject == null;
-            }
 
-            return false;
+            // Unity never stores null for a string, so an empty one counts as missing.
+            if (value is string text)
+                return text.Length == 0;
+
+            return value == null;
         }
 
-        // ====================================================================
-        // GameObject
-        // ====================================================================
-
-        private static bool TryGetGameObject(
-            object value,
-            out GameObject gameObject)
+        private static GameObject GetGameObject(object value)
         {
-            gameObject = null;
+            if (value is GameObject gameObject)
+                return gameObject;
 
-            if (value is GameObject directGameObject)
-            {
-                gameObject = directGameObject;
-                return true;
-            }
-
-            if (value is Component component)
-            {
-                gameObject = component.gameObject;
-                return true;
-            }
-
-            return false;
+            return value is Component component ? component.gameObject : null;
         }
     }
 }

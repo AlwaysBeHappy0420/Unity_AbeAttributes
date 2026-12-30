@@ -15,13 +15,8 @@ namespace AbeAttributes
         AttributeTargets.Method,
         AllowMultiple = true)]
     public sealed class GroupStartAttribute
-        :AbeAttribute
+        : AbeGroupAttribute
     {
-
-        public string Name { get; }
-
-        public string ShowIf { get; }
-
         public GroupStyle Style { get; }
 
         // [GroupStart]
@@ -55,15 +50,15 @@ namespace AbeAttributes
         }
 
         // [GroupStart("Advanced", GroupStyle.Horizontal)]
-        // public GroupStartAttribute(
-        //     string name,
-        //     GroupStyle style)
-        //     : this(
-        //         name,
-        //         null,
-        //         style)
-        // {
-        // }
+        public GroupStartAttribute(
+            string name,
+            GroupStyle style)
+            : this(
+                name,
+                null,
+                style)
+        {
+        }
 
         // [GroupStart(
         //     "Advanced",
@@ -82,7 +77,8 @@ namespace AbeAttributes
             ShowIf =
                 showIf;
 
-            Style = GroupStyle.Box;
+            Style =
+                style;
         }
     }
 }

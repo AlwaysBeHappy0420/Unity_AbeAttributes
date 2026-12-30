@@ -29,14 +29,16 @@ namespace AbeAttributes.Editor
                 property,
                 method);
 
-            if (!HasPopToConsoleInvoke(method))
+            // A method that is only traced has no button, unless it asks for one.
+            if (property.HasAttribute<ButtonAttribute>() ||
+                !HasPopToConsole(property, PopToConsoleMode.Invoke))
             {
                 DrawMethodInvokeButton(
                     property,
                     label);
             }
 
-            if (HasPopToConsoleManual(method))
+            if (HasPopToConsole(property, PopToConsoleMode.Manual))
             {
                 DrawPopToConsoleManual(
                     method);
@@ -59,19 +61,96 @@ namespace AbeAttributes.Editor
             AbeProperty property,
             GUIContent label)
         {
+            ButtonAttribute button =
+                property.GetAttribute<ButtonAttribute>();
+
             bool canInvoke =
                 property.ValueEntry
-                    .CanInvokeMethod();
+                    .CanInvokeMethod() &&
+                IsAvailable(
+                    button);
+
+            if (!string.IsNullOrEmpty(
+                button?.Label))
+            {
+                label =
+                    new GUIContent(
+                        button.Label,
+                        label.tooltip);
+            }
+
+            float height =
+                button != null &&
+                button.Height > 0f
+                    ? button.Height
+                    : EditorGUIUtility.singleLineHeight;
+
+            Rect rect =
+                EditorGUI.IndentedRect(
+                    EditorGUILayout.GetControlRect(
+                        false,
+                        height));
 
             using (new EditorGUI.DisabledScope(
                 !canInvoke))
             {
-                if (GUILayout.Button(label))
+                if (GUI.Button(
+                    rect,
+                    label))
                 {
+                    // The method can change anything, so run it after this event.
+                    property.Tree.Defer(
+                        () => InvokeMethod(
+                            property));
+                }
+            }
+        }
+
+        private static bool IsAvailable(
+            ButtonAttribute button)
+        {
+            switch (button?.Mode)
+            {
+                case ButtonMode.EditMode:
+                    return !Application.isPlaying;
+
+                case ButtonMode.PlayMode:
+                    return Application.isPlaying;
+
+                default:
+                    return true;
+            }
+        }
+
+        private static void InvokeMethod(
+            AbeProperty property)
+        {
+            // Records what the method changes, which also marks the scene as modified.
+            if (!Application.isPlaying)
+            {
+                Undo.RecordObjects(
+                    property.Tree.Targets,
+                    property.Name);
+            }
+
+            property.ValueEntry
+                .InvokeMethod(
                     property.ValueEntry
-                        .InvokeMethod(
-                            property.ValueEntry
-                                .GetMethodParameterValues());
+                        .GetMethodParameterValues());
+
+            if (Application.isPlaying)
+            {
+                return;
+            }
+
+            foreach (UnityEngine.Object target
+                     in property.Tree.Targets)
+            {
+                if (target != null &&
+                    PrefabUtility.IsPartOfPrefabInstance(target))
+                {
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(
+                        target);
                 }
             }
         }
@@ -95,54 +174,19 @@ namespace AbeAttributes.Editor
                 method.Name);
         }
 
-        private static bool HasPopToConsoleInvoke(
-            MethodInfo method)
+        private static bool HasPopToConsole(
+            AbeProperty property,
+            PopToConsoleMode mode)
         {
-            object[] attributes =
-                method.GetCustomAttributes(
-                    typeof(PopToConsoleAttribute),
-                    true);
+            IReadOnlyList<Attribute> attributes =
+                property.Attributes;
 
             for (int i = 0;
-                 i < attributes.Length;
+                 i < attributes.Count;
                  i++)
             {
-                if (!(attributes[i]
-                      is PopToConsoleAttribute attribute))
-                {
-                    continue;
-                }
-
-                if (attribute.Mode ==
-                    PopToConsoleMode.Invoke)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private static bool HasPopToConsoleManual(
-            MethodInfo method)
-        {
-            object[] attributes =
-                method.GetCustomAttributes(
-                    typeof(PopToConsoleAttribute),
-                    true);
-
-            for (int i = 0;
-                 i < attributes.Length;
-                 i++)
-            {
-                if (!(attributes[i]
-                      is PopToConsoleAttribute attribute))
-                {
-                    continue;
-                }
-
-                if (attribute.Mode ==
-                    PopToConsoleMode.Manual)
+                if (attributes[i] is PopToConsoleAttribute attribute &&
+                    attribute.Mode == mode)
                 {
                     return true;
                 }

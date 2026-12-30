@@ -11,6 +11,15 @@ namespace AbeAttributes.Editor
             GUIContent label,
             MinMaxSliderAttribute attribute)
         {
+            if (property.IsCollection)
+            {
+                CallNextDrawer(
+                    property,
+                    label);
+
+                return;
+            }
+
             if (property.Info.ValueType != typeof(Vector2) &&
                 property.Info.ValueType != typeof(Vector2Int))
             {
@@ -23,6 +32,11 @@ namespace AbeAttributes.Editor
 
                 return;
             }
+
+            using var scope =
+                new AbePropertyScope(
+                    property,
+                    label);
 
             float indentLength =
                 EditorGUI.indentLevel
@@ -89,7 +103,7 @@ namespace AbeAttributes.Editor
 
             EditorGUI.LabelField(
                 labelRect,
-                label);
+                scope.Label);
 
             if (property.Info.ValueType == typeof(Vector2))
             {

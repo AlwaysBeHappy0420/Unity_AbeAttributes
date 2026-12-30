@@ -81,10 +81,49 @@ namespace AbeAttributes.Editor
             }
         }
 
+        private const string RuntimeAssemblyName =
+            "AbeAttributes";
+
+        // Add this to the scripting define symbols to trace release builds as well.
+        private const string ReleaseDefine =
+            "ABE_POP_TO_CONSOLE_IN_RELEASE";
+
         public override bool WillProcess(
             ICompiledAssembly compiledAssembly)
         {
-            return true;
+            return IsDebugCompilation(
+                       compiledAssembly.Defines) &&
+                   CanUseAttribute(
+                       compiledAssembly);
+        }
+
+        // Tracing logs every call, so it must not end up in a release build by accident.
+        private static bool IsDebugCompilation(
+            string[] defines)
+        {
+            return defines != null &&
+                   (defines.Contains("UNITY_EDITOR") ||
+                    defines.Contains("DEVELOPMENT_BUILD") ||
+                    defines.Contains(ReleaseDefine));
+        }
+
+        // Reading an assembly is slow, so skip those that cannot contain the attribute.
+        private static bool CanUseAttribute(
+            ICompiledAssembly compiledAssembly)
+        {
+            // Without the asmdef files, everything is compiled into Assembly-CSharp.
+            if (compiledAssembly.Name.StartsWith(
+                    "Assembly-CSharp",
+                    StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            return compiledAssembly.References != null &&
+                   compiledAssembly.References.Any(
+                       reference =>
+                           Path.GetFileNameWithoutExtension(reference)
+                           == RuntimeAssemblyName);
         }
 
         public override ILPostProcessResult Process(

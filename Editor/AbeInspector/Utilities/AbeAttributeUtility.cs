@@ -40,6 +40,28 @@ namespace AbeAttributes.Editor
             return attributes.Length > 0;
         }
 
+        /// <summary>
+        /// Whether a field that Unity does not serialize is shown. Public fields need any
+        /// Abe attribute, private ones need ShowInInspector.
+        /// </summary>
+        public static bool ShowsNonSerializedField(
+            FieldInfo field)
+        {
+            if (field.IsStatic ||
+                field.IsDefined(
+                    typeof(UnityEngine.HideInInspector),
+                    true))
+            {
+                return false;
+            }
+
+            return field.IsPublic
+                ? HasAbeAttribute(field)
+                : field.IsDefined(
+                    typeof(ShowInInspectorAttribute),
+                    true);
+        }
+
         // ================================================================
         // Get
         // ================================================================

@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 
+using System;
 using System.Reflection;
 using AbeAttributes;
 using UnityEditor;
@@ -52,20 +53,145 @@ namespace AbeAttributes.Editor
             GUIContent label,
             TableMatrixAttribute attribute)
         {
-            object value = property.ValueEntry.GetValue();
+            AbeEditorGUI.DrawDecorators(property);
 
-            if (value is not bool[,] matrix)
+            object value = property.GetValue();
+
+            if (value is SerializableMatrix<bool> && property.SerializedProperty != null)
             {
-                EditorGUILayout.HelpBox(
-                    $"{property.Name} requires a bool[,].",
-                    MessageType.Error);
+                DrawSerialized(property, label, attribute);
+                return;
+            }
+
+            if (value is SerializableMatrix<bool> grid)
+            {
+                EditorGUILayout.LabelField(label);
+
+                DrawCells(property, attribute, grid.Width, grid.Height, (x, y) => grid[x, y], (x, y, cell) =>
+                {
+                    Undo.RecordObjects(property.Tree.Targets, "Change " + property.Name);
+                    grid[x, y] = cell;
+                    property.SetValue(grid);
+                });
 
                 return;
             }
 
-            int width = matrix.GetLength(0);
-            int height = matrix.GetLength(1);
+            if (value is bool[,] matrix)
+            {
+                EditorGUILayout.LabelField(label);
 
+                // Classes that save the array on their own do not need the hint.
+                if (!Application.isPlaying && !(property.Tree.Target is ISerializationCallbackReceiver))
+                {
+                    EditorGUILayout.HelpBox(
+                        "Unity does not save bool[,]. Use SerializableMatrix<bool> to keep the values.",
+                        MessageType.Info);
+                }
+
+                DrawCells(property, attribute, matrix.GetLength(0), matrix.GetLength(1), (x, y) => matrix[x, y], (x, y, cell) =>
+                {
+                    matrix[x, y] = cell;
+                    property.SetValue(matrix);
+                });
+
+                return;
+            }
+
+            EditorGUILayout.HelpBox(
+                $"{property.Name} requires a SerializableMatrix<bool> or a bool[,] that is not null.",
+                MessageType.Error);
+        }
+
+        // Goes through SerializedProperty, so undo, prefab overrides and saving work as for
+        // any other field.
+        private void DrawSerialized(
+            AbeProperty property,
+            GUIContent label,
+            TableMatrixAttribute attribute)
+        {
+            SerializedProperty widthProperty = property.SerializedProperty.FindPropertyRelative("width");
+            SerializedProperty heightProperty = property.SerializedProperty.FindPropertyRelative("height");
+            SerializedProperty cells = property.SerializedProperty.FindPropertyRelative("cells");
+
+            Rect rect = EditorGUILayout.GetControlRect();
+            GUIContent propertyLabel = EditorGUI.BeginProperty(rect, label, property.SerializedProperty);
+            Rect fieldRect = EditorGUI.PrefixLabel(rect, propertyLabel);
+
+            int width = widthProperty.intValue;
+            int height = heightProperty.intValue;
+
+            int oldIndent = EditorGUI.indentLevel;
+            EditorGUI.indentLevel = 0;
+
+            EditorGUI.BeginChangeCheck();
+            Rect half = new Rect(fieldRect.x, fieldRect.y, (fieldRect.width - 4f) * 0.5f, fieldRect.height);
+            int newWidth = Mathf.Max(0, EditorGUI.DelayedIntField(half, width));
+            half.x = half.xMax + 4f;
+            int newHeight = Mathf.Max(0, EditorGUI.DelayedIntField(half, height));
+
+            if (EditorGUI.EndChangeCheck())
+                property.Tree.Defer(() => Resize(widthProperty, heightProperty, cells, newWidth, newHeight));
+
+            EditorGUI.indentLevel = oldIndent;
+            EditorGUI.EndProperty();
+
+            // Selected objects with different sizes have no common grid to show.
+            if (widthProperty.hasMultipleDifferentValues || heightProperty.hasMultipleDifferentValues)
+            {
+                EditorGUILayout.HelpBox("The selected objects have grids of different sizes.", MessageType.Info);
+                return;
+            }
+
+            if (cells.arraySize != width * height)
+            {
+                EditorGUILayout.HelpBox("The grid data does not match its size. Set the size again.", MessageType.Warning);
+                return;
+            }
+
+            DrawCells(
+                property,
+                attribute,
+                width,
+                height,
+                (x, y) => cells.GetArrayElementAtIndex(y * width + x).boolValue,
+                (x, y, cell) => cells.GetArrayElementAtIndex(y * width + x).boolValue = cell);
+        }
+
+        private static void Resize(
+            SerializedProperty widthProperty,
+            SerializedProperty heightProperty,
+            SerializedProperty cells,
+            int newWidth,
+            int newHeight)
+        {
+            int width = widthProperty.intValue;
+            int height = heightProperty.intValue;
+            bool isValid = cells.arraySize == width * height;
+            bool[] resized = new bool[newWidth * newHeight];
+
+            for (int y = 0; isValid && y < Mathf.Min(height, newHeight); y++)
+            {
+                for (int x = 0; x < Mathf.Min(width, newWidth); x++)
+                    resized[y * newWidth + x] = cells.GetArrayElementAtIndex(y * width + x).boolValue;
+            }
+
+            widthProperty.intValue = newWidth;
+            heightProperty.intValue = newHeight;
+            cells.arraySize = resized.Length;
+
+            for (int i = 0; i < resized.Length; i++)
+                cells.GetArrayElementAtIndex(i).boolValue = resized[i];
+        }
+
+        private void DrawCells(
+            AbeProperty property,
+            TableMatrixAttribute attribute,
+            int width,
+            int height,
+            Func<int, int, bool> getCell,
+            Action<int, int, bool> setCell)
+        {
             if (width <= 0 || height <= 0)
                 return;
 
@@ -139,8 +265,6 @@ namespace AbeAttributes.Editor
                     IndexStyle);
             }
 
-            bool changed = false;
-
             for (int y = 0; y < height; y++)
             {
                 for (int x = 0; x < width; x++)
@@ -151,19 +275,13 @@ namespace AbeAttributes.Editor
                         CellSize,
                         CellSize);
 
-                    bool oldValue = matrix[x, y];
+                    bool oldValue = getCell(x, y);
                     bool newValue = DrawElement(property, attribute, cellRect, oldValue);
 
                     if (newValue != oldValue)
-                    {
-                        matrix[x, y] = newValue;
-                        changed = true;
-                    }
+                        setCell(x, y, newValue);
                 }
             }
-
-            if (changed)
-                property.ValueEntry.SetValue(matrix);
         }
 
         private bool DrawElement(
@@ -178,9 +296,12 @@ namespace AbeAttributes.Editor
 
             if (!string.IsNullOrEmpty(methodName))
             {
+                object owner =
+                    property.OwnerObject ?? property.Tree.Target;
+
                 MethodInfo method =
                     AbeReflectionUtility.GetMethod(
-                        property.Tree.Target,
+                        owner,
                         methodName);
 
                 if (method != null)
@@ -196,7 +317,7 @@ namespace AbeAttributes.Editor
                             method.Invoke(
                                 method.IsStatic
                                     ? null
-                                    : property.Tree.Target,
+                                    : owner,
                                 new object[] { rect, value });
 
                         if (returned is bool boolValue)
@@ -207,7 +328,8 @@ namespace AbeAttributes.Editor
                 }
             }
 
-            if (Event.current.type == EventType.MouseDown &&
+            if (GUI.enabled &&
+                Event.current.type == EventType.MouseDown &&
                 Event.current.button == 0 &&
                 rect.Contains(Event.current.mousePosition))
             {
