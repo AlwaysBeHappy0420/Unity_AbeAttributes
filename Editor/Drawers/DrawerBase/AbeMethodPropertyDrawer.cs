@@ -255,7 +255,8 @@ namespace AbeAttributes.Editor
                 object newValue =
                     AbeValueFieldRegistry.Draw(
                         new GUIContent(
-                            parameter.Name),
+                            ObjectNames.NicifyVariableName(
+                                parameter.Name)),
                         currentValue,
                         parameterType);
 

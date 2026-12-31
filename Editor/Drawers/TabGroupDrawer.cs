@@ -46,7 +46,7 @@ namespace AbeAttributes.Editor
 
             int selected = Mathf.Max(0, _visibleTabs.IndexOf(property.Context.GetInt(SelectedKey)));
 
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            using var box = new AbeBoxScope();
 
             // Looking at another tab is always allowed, also when the group is disabled.
             bool oldEnabled = GUI.enabled;
@@ -59,7 +59,6 @@ namespace AbeAttributes.Editor
             GUI.enabled = oldEnabled;
 
             tabs[_visibleTabs[selected]].Draw();
-            EditorGUILayout.EndVertical();
 
             // Applies to the next event, so this one keeps its controls.
             if (clicked != selected)

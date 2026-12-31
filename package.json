@@ -1,6 +1,6 @@
 {
   "name": "com.alwaysbehappy0420.abeattributes",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "displayName": "AbeAttributes",
   "description": "A lightweight, extensible Inspector framework for Unity: attributes for drawing, validation, conditions, groups and buttons, plus PopToConsole for tracing calls and values at runtime.",
   "unity": "2021.3",

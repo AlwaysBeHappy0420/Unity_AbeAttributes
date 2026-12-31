@@ -14,9 +14,12 @@ namespace AbeAttributes.Editor
         {
             if (attribute.Style == GroupStyle.Box)
             {
-                AbeEditorGUI.BeginBoxGroup_Layout(attribute.Name);
-                DrawChildren(property);
-                AbeEditorGUI.EndBoxGroup_Layout();
+                using (new AbeBoxScope(GUI.skin.box))
+                {
+                    EditorGUILayout.LabelField(attribute.Name, EditorStyles.boldLabel);
+                    DrawChildren(property);
+                }
+
                 return;
             }
 
@@ -36,10 +39,12 @@ namespace AbeAttributes.Editor
             if (children.Count == 0)
                 return;
 
-            float oldLabelWidth = EditorGUIUtility.labelWidth;
+            // On the margin, the arrows would cover the column to the left. The scope also
+            // restores the label width.
+            using var margin = new AbeFoldoutMarginScope(false);
 
             // The normal label width would leave no room for the fields.
-            EditorGUIUtility.labelWidth = oldLabelWidth / children.Count;
+            EditorGUIUtility.labelWidth /= children.Count;
             EditorGUILayout.BeginHorizontal();
 
             for (int i = 0; i < children.Count; i++)
@@ -50,7 +55,6 @@ namespace AbeAttributes.Editor
             }
 
             EditorGUILayout.EndHorizontal();
-            EditorGUIUtility.labelWidth = oldLabelWidth;
         }
     }
 }

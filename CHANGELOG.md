@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1
+
+### Fixed
+
+- Foldout arrows stay inside of tabs, box groups, table cells and horizontal groups.
+- The header of a `FoldoutGroup` and long list names are no longer cut off at the label width.
+- Parameter names of a `Button` are readable, for example "Max Count" instead of "maxCount".
+
+### Added
+
+- `AbeBoxScope` draws a box with the arrows inside, for your own drawers.
+
 ## 0.3.0
 
 ### Added

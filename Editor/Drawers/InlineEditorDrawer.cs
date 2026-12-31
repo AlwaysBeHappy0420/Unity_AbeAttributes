@@ -33,27 +33,42 @@ namespace AbeAttributes.Editor
 
             Rect rect = EditorGUILayout.BeginVertical();
 
+            // Without a margin to the left, or without a label, the arrow needs its own space.
+            bool insertArrow =
+                canOpen &&
+                (!EditorGUIUtility.hierarchyMode || string.IsNullOrEmpty(label.text));
+
             // Before the field, so that a click on the label opens the foldout.
             if (canOpen)
-                DrawFoldout(property, rect, expanded);
+                DrawFoldout(property, rect, expanded, insertArrow);
+
+            if (insertArrow)
+                EditorGUI.indentLevel++;
 
             CallNextDrawer(property, label);
+
+            if (insertArrow)
+                EditorGUI.indentLevel--;
+
             EditorGUILayout.EndVertical();
 
             if (expanded)
                 DrawEditor(property, target);
         }
 
-        private static void DrawFoldout(AbeProperty property, Rect rect, bool expanded)
+        private static void DrawFoldout(AbeProperty property, Rect rect, bool expanded, bool insertArrow)
         {
             // The object field is the last line, headers and messages are above it.
             Rect foldoutRect = new Rect(
                 rect.x,
                 rect.yMax - EditorGUIUtility.singleLineHeight,
-                EditorGUIUtility.labelWidth,
+                Mathf.Max(EditorGUIUtility.labelWidth, AbeEditorGUI.IndentLength),
                 EditorGUIUtility.singleLineHeight);
 
-            bool newExpanded = AbeEditorGUI.Foldout(foldoutRect, expanded, GUIContent.none);
+            bool newExpanded;
+
+            using (new AbeFoldoutMarginScope(!insertArrow))
+                newExpanded = AbeEditorGUI.Foldout(foldoutRect, expanded, GUIContent.none);
 
             if (newExpanded != expanded)
                 property.Context.SetBool(ExpandedKey, newExpanded);
@@ -70,31 +85,25 @@ namespace AbeAttributes.Editor
             UnityEditor.Editor.CreateCachedEditor(target, null, ref _editor);
 
             int oldIndent = EditorGUI.indentLevel;
-            bool oldHierarchyMode = EditorGUIUtility.hierarchyMode;
 
             OpenObjects.AddRange(property.Tree.Targets);
             int added = property.Tree.Targets.Length;
 
             EditorGUILayout.BeginHorizontal();
             GUILayout.Space((oldIndent + 1) * AbeEditorGUI.IndentLength);
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             EditorGUI.indentLevel = 0;
-
-            // Draws foldout arrows inside of the box instead of on the margin to the left.
-            EditorGUIUtility.hierarchyMode = false;
 
             try
             {
-                _editor.OnInspectorGUI();
+                using (new AbeBoxScope())
+                    _editor.OnInspectorGUI();
             }
             finally
             {
                 OpenObjects.RemoveRange(OpenObjects.Count - added, added);
             }
 
-            EditorGUIUtility.hierarchyMode = oldHierarchyMode;
             EditorGUI.indentLevel = oldIndent;
-            EditorGUILayout.EndVertical();
             EditorGUILayout.EndHorizontal();
         }
 

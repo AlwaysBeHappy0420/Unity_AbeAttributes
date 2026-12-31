@@ -87,6 +87,14 @@ namespace AbeAttributes.Editor
 
             GUI.enabled = true;
 
+            // Unity cuts the foldout off at the label width, which leaves half of a header
+            // without background.
+            float oldLabelWidth =
+                EditorGUIUtility.labelWidth;
+
+            EditorGUIUtility.labelWidth =
+                rect.width + GetFoldoutMargin();
+
             bool result =
                 EditorGUI.Foldout(
                     rect,
@@ -95,10 +103,22 @@ namespace AbeAttributes.Editor
                     true,
                     style ?? EditorStyles.foldout);
 
+            EditorGUIUtility.labelWidth =
+                oldLabelWidth;
+
             GUI.enabled =
                 oldEnabled;
 
             return result;
+        }
+
+        // How far Unity moves foldouts to the left of their rect.
+        private static float GetFoldoutMargin()
+        {
+            return EditorGUIUtility.hierarchyMode
+                ? EditorStyles.foldout.padding.left
+                  - EditorStyles.label.padding.left
+                : 0f;
         }
 
         // ================================================================

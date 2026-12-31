@@ -364,6 +364,9 @@ namespace AbeAttributes.Editor
         {
             AbeEditorGUI.DrawDecorators(property);
 
+            // 标题和元素都自己留了箭头的位置，所以在框里也要用同样的箭头偏移
+            using var margin = new AbeFoldoutMarginScope(true);
+
             int oldIndent = EditorGUI.indentLevel;
 
             // 每个列表固定一个 controlId，用于拖动的 hotControl
@@ -739,9 +742,11 @@ namespace AbeAttributes.Editor
 
             IReadOnlyList<AbeProperty> cells = element.Children;
 
+            // 箭头画在格子里面，不要压到左边的格子。结束时也会还原 labelWidth
+            using var margin = new AbeFoldoutMarginScope(false);
+
             // Unity 按“标签宽度 + 字段宽度”计算控件的最小宽度，
             // 不调小的话，窄的列会盖住旁边的列
-            float oldLabelWidth = EditorGUIUtility.labelWidth;
             float oldFieldWidth = EditorGUIUtility.fieldWidth;
             EditorGUIUtility.fieldWidth = 10f;
 
@@ -765,7 +770,6 @@ namespace AbeAttributes.Editor
                 EditorGUILayout.EndVertical();
             }
 
-            EditorGUIUtility.labelWidth = oldLabelWidth;
             EditorGUIUtility.fieldWidth = oldFieldWidth;
 
             EditorGUILayout.EndHorizontal();
