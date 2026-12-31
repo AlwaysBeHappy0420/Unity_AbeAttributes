@@ -35,6 +35,34 @@ public class AbeAttributesDemo : MonoBehaviour
         Earth = 4
     }
 
+    public interface IEffect
+    {
+    }
+
+    [Serializable]
+    public class DamageEffect : IEffect
+    {
+        [MinValue(0)]
+        public int amount = 5;
+    }
+
+    [Serializable]
+    public class HealEffect : IEffect
+    {
+        public float amount = 3f;
+        public float delay = 1f;
+    }
+
+    [Serializable]
+    public class Drop
+    {
+        public string name = "Coin";
+        public bool isRare;
+
+        [ShowIf(nameof(isRare))]
+        public int chance = 10;
+    }
+
     // ---------- Groups ----------
 
     [GroupStart("Stats")]
@@ -69,16 +97,54 @@ public class AbeAttributesDemo : MonoBehaviour
     [MinMaxSlider(0f, 10f)]
     public Vector2 damage = new Vector2(2f, 5f);
 
+    [EnumToggleButtons]
+    public ButtonMode mode;
+
+    [Tag]
+    public string enemyTag = "Untagged";
+
+    [FilePicker("json", RelativeTo = "Assets/StreamingAssets")]
+    public string levelFile = "";
+
     [Required("Pick a target, otherwise nothing is attacked.")]
     public Transform target;
 
     [ValidateInput(nameof(IsShort), "Use 12 characters or less.")]
     public string title = "Hero";
 
+    // ---------- References ----------
+
+    [Header("References")]
+    [Tooltip("Filled automatically when this object has child colliders.")]
+    [AutoGet(AutoGetSource.Children)]
+    public List<Collider> colliders = new List<Collider>();
+
+    [InfoBox("The button on the right only lists items with the type below.")]
+    public AbeDemoItemType itemType;
+
+    [AssetSelector(Field = "type", Value = "$" + nameof(itemType)), InlineEditor]
+    public AbeDemoItem item;
+
+    [SerializeReference, SubclassSelector]
+    public List<IEffect> effects = new List<IEffect> { new DamageEffect() };
+
     // ---------- Lists ----------
 
     [InfoBox("$DescribeReplies")]
     public List<Reply> replies = new List<Reply> { new Reply(), new Reply() };
+
+    [TableList]
+    public List<Drop> drops = new List<Drop> { new Drop(), new Drop { name = "Gem", isRare = true } };
+
+    // ---------- Tabs ----------
+
+    [TabGroup("Combat")]
+    public int attack = 10;
+
+    public int defense = 5;
+
+    [TabGroup("Look"), GroupEnd]
+    public Color color = Color.white;
 
     // ---------- Foldout and grid ----------
 

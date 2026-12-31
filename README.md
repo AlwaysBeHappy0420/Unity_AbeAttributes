@@ -37,9 +37,9 @@ The repository also contains **PopToConsole**, a separate runtime debugging tool
 
 | Use | Attributes |
 | --- | --- |
-| Drawing | `Dropdown`, `EnumFlags`, `FlexibleRange`, `MinMaxSlider`, `ProgressBar`, `ShowAssetPreview`, `TableMatrix`, `TableList` |
-| References | `AssetSelector`, `AssetsOnly`, `SceneObjectsOnly`, `InlineEditor`, `SubclassSelector` |
-| Unity names | `Scene`, `Tag`, `Layer`, `SortingLayer`, `AnimatorParam` |
+| Drawing | `Dropdown`, `EnumToggleButtons`, `EnumFlags`, `FlexibleRange`, `MinMaxSlider`, `ProgressBar`, `ShowAssetPreview`, `TableMatrix`, `TableList` |
+| References | `AutoGet`, `AssetSelector`, `AssetsOnly`, `SceneObjectsOnly`, `InlineEditor`, `SubclassSelector` |
+| Names and paths | `Scene`, `Tag`, `Layer`, `SortingLayer`, `AnimatorParam`, `FilePicker`, `FolderPicker` |
 | Validation | `Required`, `MinValue`, `MaxValue`, `ValidateInput` |
 | Conditions | `ShowIf`, `HideIf`, `EnableIf`, `DisableIf`, `ReadOnly`, `HideIn` |
 | Layout | `GroupStart`, `FoldoutGroup`, `TabGroup`, `GroupEnd`, `PropertyOrder`, `PropertySpace`, `LabelText`, `HideLabel`, `InfoBox` |
@@ -208,6 +208,8 @@ Tweet
 
 A condition defined for `Tweet` should not automatically be evaluated against `ReplySection`.
 
+When several objects are selected, a condition has to be true for all of them.
+
 ---
 
 ## Buttons and Order
@@ -259,6 +261,25 @@ public Material Material;
 
 ---
 
+## Finding Components
+
+`[AutoGet]` fills an empty component field, array or list, so that you do not have to drag the reference. It never replaces a value.
+
+```csharp
+[AutoGet]
+public Rigidbody Body;
+
+[AutoGet(AutoGetSource.Children)]
+public List<Renderer> Renderers;
+
+[AutoGet(AutoGetSource.Scene)]
+public Camera Camera;
+```
+
+Fields are filled when the object is shown in the Inspector, and nothing is searched at runtime. **After you add the attribute to an existing script, run Tools > AbeAttributes > Fill AutoGet once.** Otherwise the field stays empty on objects that nobody opened.
+
+---
+
 ## Finding Assets
 
 `[AssetSelector]` adds a searchable list of matching assets next to an object field. All conditions are optional and are combined.
@@ -282,6 +303,19 @@ public ItemData Item;
 For prefabs, `Field` is looked up on every component of the root object. A search with `Field` has to load the assets that it checks, so add a `Folder` in large projects.
 
 `[AssetsOnly]` and `[SceneObjectsOnly]` only check where an object comes from. `[InlineEditor]` adds a foldout with the Inspector of the referenced object.
+
+---
+
+## Files and Folders
+
+`[FilePicker]` and `[FolderPicker]` add a button to a string. Files can also be dragged onto the field.
+
+```csharp
+[FilePicker("json", RelativeTo = "Assets/StreamingAssets")]
+public string LevelFile;
+```
+
+Paths that start with `Assets/` do not exist in a build. For files that are read at runtime, use `RelativeTo` and combine the value with `Application.streamingAssetsPath`.
 
 ---
 

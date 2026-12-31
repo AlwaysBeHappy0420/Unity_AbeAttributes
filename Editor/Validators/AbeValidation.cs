@@ -53,7 +53,7 @@ namespace AbeAttributes.Editor
                         property.State.Messages[j]));
                 }
 
-                if (property.IsGroup || property.DrawsAbeChildren)
+                if (property.IsGroup || property.DrawsAbeChildren && !property.IsCyclicReference)
                     Collect(tree, property.Children, issues);
             }
         }

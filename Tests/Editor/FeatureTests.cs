@@ -127,5 +127,117 @@ namespace AbeAttributes.Editor.Tests
 
             Assert.IsFalse(ran);
         }
+
+        [Test]
+        public void ReferencesInACircleDoNotHang()
+        {
+            CyclicObject target = Create<CyclicObject>();
+            target.root = new CyclicNode { next = new CyclicNode() };
+            target.root.next.next = target.root;
+
+            // Each node is visited once.
+            CollectionAssert.AreEqual(
+                new[] { "root.title", "root.next.title" },
+                AbeValidation.Validate(target).Select(issue => issue.PropertyPath));
+
+            Assert.AreEqual(0, AbeAutoGet.FillAll(target, false));
+        }
+
+        [Test]
+        public void ConditionsMustBeTrueForAllSelectedObjects()
+        {
+            ConditionObject first = Create<ConditionObject>();
+            ConditionObject second = Create<ConditionObject>();
+            first.flag = true;
+
+            AbePropertyTree tree = CreateTree(first, second);
+            Assert.IsFalse(UpdateState(Find(tree, "visibleWithFlag")).Visible);
+            Assert.IsFalse(UpdateState(Find(tree, "hiddenWithFlag")).Visible);
+            Assert.IsFalse(UpdateState(Find(tree, "enabledWithBoth")).Enabled);
+
+            second.flag = true;
+            RunEvent(tree);
+            Assert.IsTrue(UpdateState(Find(tree, "visibleWithFlag")).Visible);
+            Assert.IsTrue(UpdateState(Find(tree, "enabledWithBoth")).Enabled);
+        }
+
+        [Test]
+        public void EveryFoldoutInsideOfAnElementMovesAlong()
+        {
+            NestedObject target = Create<NestedObject>();
+
+            using (SerializedObject serializedObject = new SerializedObject(target))
+            {
+                SerializedProperty items = serializedObject.FindProperty("items");
+                items.GetArrayElementAtIndex(0).isExpanded = true;
+                items.GetArrayElementAtIndex(0).FindPropertyRelative("inner").isExpanded = true;
+                items.GetArrayElementAtIndex(2).FindPropertyRelative("inner").isExpanded = false;
+
+                AbeCollectionDrawer.MoveElement(items, 0, 2);
+
+                Assert.IsTrue(items.GetArrayElementAtIndex(2).isExpanded);
+                Assert.IsTrue(items.GetArrayElementAtIndex(2).FindPropertyRelative("inner").isExpanded);
+                Assert.IsFalse(items.GetArrayElementAtIndex(0).isExpanded);
+                Assert.IsFalse(items.GetArrayElementAtIndex(0).FindPropertyRelative("inner").isExpanded);
+            }
+        }
+
+        [Test]
+        public void EnumButtonsKeepTheOrderAndNamesOfTheCode()
+        {
+            AbeEnumOptions options = new AbeEnumOptions(typeof(Direction));
+
+            CollectionAssert.AreEqual(
+                new[] { "Down", "Up", "To the left" },
+                Enumerable.Range(0, options.Count).Select(index => options.GetLabel(index).text));
+
+            Assert.IsTrue(options.IsOn(Direction.Up, 1));
+            Assert.IsFalse(options.IsOn(Direction.Up, 0));
+            Assert.AreEqual(Direction.Left, options.Toggle(Direction.Up, 2));
+        }
+
+        [Test]
+        public void FlagButtonsToggleEachValue()
+        {
+            AbeEnumOptions options = new AbeEnumOptions(typeof(Abilities));
+
+            Assert.AreEqual(Abilities.Walk | Abilities.Fly, options.Toggle(Abilities.Walk, 3));
+            Assert.AreEqual(Abilities.Fly, options.Toggle(Abilities.Walk | Abilities.Fly, 1));
+            Assert.AreEqual(Abilities.None, options.Toggle(Abilities.All, 0));
+            Assert.AreEqual(Abilities.All, options.Toggle(Abilities.Swim, 4));
+            Assert.AreEqual(Abilities.None, options.Toggle(Abilities.All, 4));
+
+            Assert.IsTrue(options.IsOn(Abilities.None, 0));
+            Assert.IsFalse(options.IsOn(Abilities.Walk, 0));
+            Assert.IsFalse(options.IsOn(Abilities.Walk, 4));
+        }
+
+        [Test]
+        public void PathsAreStoredRelativeToTheProjectOrFolder()
+        {
+            const string project = "C:/Game";
+
+            Assert.IsTrue(AbePathUtility.TryGetStoredPath("C:\\Game\\Assets\\a.json", null, project, out string stored));
+            Assert.AreEqual("Assets/a.json", stored);
+
+            Assert.IsTrue(AbePathUtility.TryGetStoredPath("D:/Other/a.json", null, project, out stored));
+            Assert.AreEqual("D:/Other/a.json", stored);
+
+            Assert.IsTrue(AbePathUtility.TryGetStoredPath("C:/Game/Assets/StreamingAssets/x/a.json", "Assets/StreamingAssets/", project, out stored));
+            Assert.AreEqual("x/a.json", stored);
+            Assert.AreEqual("Assets/StreamingAssets/x/a.json", AbePathUtility.ToDiskPath(stored, "Assets/StreamingAssets/"));
+
+            Assert.IsFalse(AbePathUtility.TryGetStoredPath("C:/Game/Assets/a.json", "Assets/StreamingAssets", project, out _));
+        }
+
+        [Test]
+        public void MissingFilesAndWrongUseAreReported()
+        {
+            AbePropertyTree tree = CreateTree(Create<PathObject>());
+
+            StringAssert.Contains("does not exist", Texts(UpdateState(Find(tree, "missingFile")))[0]);
+            Assert.IsEmpty(UpdateState(Find(tree, "folder")).Messages);
+            StringAssert.Contains("works only on components", AbeAutoGet.GetUsageError(Find(tree, "notOnAnAsset")));
+        }
     }
 }

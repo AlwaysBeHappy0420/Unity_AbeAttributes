@@ -1524,6 +1524,16 @@ namespace AbeAttributes.Editor
         // Cycle
         // ================================================================
 
+        /// <summary>
+        /// True for a [SerializeReference] value that contains itself further up. Code that
+        /// visits all children has to stop here, otherwise it never ends.
+        /// </summary>
+        internal bool IsCyclicReference =>
+            SerializedProperty?.propertyType ==
+                SerializedPropertyType.ManagedReference &&
+            IsReferenceInParentChain(
+                ValueEntry.GetValue());
+
         private bool IsReferenceInParentChain(
             object target)
         {

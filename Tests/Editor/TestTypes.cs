@@ -340,4 +340,63 @@ namespace AbeAttributes.Editor.Tests
         [TableList]
         public List<PlainNode> table = new List<PlainNode> { new PlainNode() };
     }
+
+    [Serializable]
+    internal class CyclicNode
+    {
+        [Required]
+        public string title = "";
+
+        [SerializeReference]
+        public CyclicNode next;
+    }
+
+    internal class CyclicObject : ScriptableObject
+    {
+        [SerializeReference]
+        public CyclicNode root;
+    }
+
+    internal enum Direction
+    {
+        Down = 1,
+        Up = 0,
+
+        [InspectorName("To the left")]
+        Left = 5
+    }
+
+    [Flags]
+    internal enum Abilities
+    {
+        None = 0,
+        Walk = 1,
+        Swim = 2,
+        Fly = 4,
+        All = 7
+    }
+
+    internal class PathObject : ScriptableObject
+    {
+        [FilePicker("json")]
+        public string missingFile = "Assets/does-not-exist.json";
+
+        [FolderPicker]
+        public string folder = "";
+
+        [AutoGet]
+        public Transform notOnAnAsset;
+    }
+
+    [Serializable]
+    internal class Outer
+    {
+        public Entry inner = new Entry();
+    }
+
+    internal class NestedObject : ScriptableObject
+    {
+        [Required]
+        public List<Outer> items = new List<Outer> { new Outer(), new Outer(), new Outer() };
+    }
 }

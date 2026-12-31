@@ -6,13 +6,18 @@ using UnityEngine.SceneManagement;
 
 namespace AbeAttributes.Editor
 {
-    /// <summary>Runs all validators at once and writes the problems to the Console.</summary>
+    /// <summary>Checks or fills many objects at once and writes the result to the Console.</summary>
     internal static class AbeValidationMenu
     {
         private const string Menu = "Tools/AbeAttributes/";
 
         [MenuItem(Menu + "Validate Open Scenes")]
         private static void ValidateOpenScenes()
+        {
+            Report("open scenes", GetSceneComponents().Sum(Validate));
+        }
+
+        private static List<MonoBehaviour> GetSceneComponents()
         {
             List<MonoBehaviour> components = new List<MonoBehaviour>();
 
@@ -27,18 +32,55 @@ namespace AbeAttributes.Editor
                     components.AddRange(root.GetComponentsInChildren<MonoBehaviour>(true));
             }
 
-            Report("open scenes", components.Sum(Validate));
+            return components;
         }
 
         [MenuItem(Menu + "Validate Prefabs and ScriptableObjects")]
         private static void ValidateAssets()
         {
-            string[] paths = AssetDatabase.FindAssets("t:Prefab t:ScriptableObject", new[] { "Assets" })
+            int problems = VisitAssets("t:Prefab t:ScriptableObject", ValidateAsset, out int count);
+            Report(count + " assets", problems);
+        }
+
+        // AutoGet fills a field when its object is shown in the Inspector. These fill the rest.
+        [MenuItem(Menu + "Fill AutoGet in Open Scenes")]
+        private static void FillScenes()
+        {
+            int filled = GetSceneComponents().Sum(component => AbeAutoGet.FillAll(component, true));
+            Debug.Log("AbeAttributes filled " + filled + " AutoGet fields in the open scenes.");
+        }
+
+        [MenuItem(Menu + "Fill AutoGet in Prefabs")]
+        private static void FillPrefabs()
+        {
+            int filled = VisitAssets("t:Prefab", FillPrefab, out _);
+
+            if (filled > 0)
+                AssetDatabase.SaveAssets();
+
+            Debug.Log("AbeAttributes filled " + filled + " AutoGet fields in prefabs.");
+        }
+
+        private static int FillPrefab(string path)
+        {
+            // Imported models are listed as prefabs too, but cannot be changed.
+            return AssetDatabase.LoadMainAssetAtPath(path) is GameObject prefab &&
+                   PrefabUtility.GetPrefabAssetType(prefab) != PrefabAssetType.Model
+                ? prefab.GetComponentsInChildren<MonoBehaviour>(true)
+                    .Sum(component => AbeAutoGet.FillAll(component, true))
+                : 0;
+        }
+
+        /// <summary>Visits all matching assets with a progress bar and adds up the results.</summary>
+        private static int VisitAssets(string filter, System.Func<string, int> visit, out int count)
+        {
+            string[] paths = AssetDatabase.FindAssets(filter, new[] { "Assets" })
                 .Select(AssetDatabase.GUIDToAssetPath)
                 .Distinct()
                 .ToArray();
 
-            int problems = 0;
+            int result = 0;
+            count = paths.Length;
 
             try
             {
@@ -52,7 +94,7 @@ namespace AbeAttributes.Editor
                         break;
                     }
 
-                    problems += ValidateAsset(paths[i]);
+                    result += visit(paths[i]);
                 }
             }
             finally
@@ -60,7 +102,7 @@ namespace AbeAttributes.Editor
                 EditorUtility.ClearProgressBar();
             }
 
-            Report(paths.Length + " assets", problems);
+            return result;
         }
 
         private static int ValidateAsset(string path)

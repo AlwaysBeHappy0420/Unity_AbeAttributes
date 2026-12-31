@@ -29,7 +29,7 @@ namespace AbeAttributes.Editor
             // Read before drawing: the field below can change the reference in this event.
             UnityEngine.Object target = property.GetValue() as UnityEngine.Object;
             bool canOpen = target != null && !property.HasMixedValue && !IsOpen(property, target);
-            bool expanded = canOpen && property.Context.GetBool(ExpandedKey);
+            bool expanded = canOpen && IsExpanded(property);
 
             Rect rect = EditorGUILayout.BeginVertical();
 
@@ -71,7 +71,21 @@ namespace AbeAttributes.Editor
                 newExpanded = AbeEditorGUI.Foldout(foldoutRect, expanded, GUIContent.none);
 
             if (newExpanded != expanded)
-                property.Context.SetBool(ExpandedKey, newExpanded);
+                SetExpanded(property, newExpanded);
+        }
+
+        // On the property if possible, because that state moves along with list elements.
+        private static bool IsExpanded(AbeProperty property)
+        {
+            return property.SerializedProperty?.isExpanded ?? property.Context.GetBool(ExpandedKey);
+        }
+
+        private static void SetExpanded(AbeProperty property, bool expanded)
+        {
+            if (property.SerializedProperty != null)
+                property.SerializedProperty.isExpanded = expanded;
+            else
+                property.Context.SetBool(ExpandedKey, expanded);
         }
 
         // Two assets can reference each other. Without this check, opening both would never end.

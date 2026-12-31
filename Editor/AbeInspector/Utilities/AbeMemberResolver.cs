@@ -52,11 +52,22 @@ namespace AbeAttributes.Editor
         /// </summary>
         public static bool TryReadUpwards(AbeProperty property, string name, out object value, out string error)
         {
+            return TryReadUpwards(property, property.Tree.Target, name, out value, out error);
+        }
+
+        /// <summary>Same, for one of several selected objects.</summary>
+        public static bool TryReadUpwards(
+            AbeProperty property,
+            UnityEngine.Object target,
+            string name,
+            out object value,
+            out string error)
+        {
             object previous = null;
 
             for (AbeProperty current = property; current != null; current = current.Parent)
             {
-                object owner = current.OwnerObject;
+                object owner = GetOwner(current, target);
 
                 if (owner == null || ReferenceEquals(owner, previous))
                     continue;
@@ -68,7 +79,15 @@ namespace AbeAttributes.Editor
             }
 
             // Not found anywhere. Report the type that the user wrote the attribute in.
-            return TryRead(property.OwnerObject ?? property.Tree.Target, name, out value, out error);
+            return TryRead(GetOwner(property, target) ?? target, name, out value, out error);
+        }
+
+        // The owner on the first object is cached.
+        internal static object GetOwner(AbeProperty property, UnityEngine.Object target)
+        {
+            return ReferenceEquals(target, property.Tree.Target)
+                ? property.OwnerObject
+                : property.ResolveOwner(target);
         }
 
         private static bool CanRead(object owner, string name)

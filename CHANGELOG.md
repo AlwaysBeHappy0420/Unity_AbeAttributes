@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+
+- `AutoGet` fills empty component fields from the same object, its children, its parents or the scene. **Tools > AbeAttributes > Fill AutoGet** does this for whole scenes and all prefabs.
+- `EnumToggleButtons` draws an enum as a row of buttons and supports `[Flags]`.
+- `FilePicker` and `FolderPicker` choose a path, with a warning when it does not exist.
+
+### Fixed
+
+- `ShowIf`, `EnableIf` and the other conditions check every selected object, not only the first one.
+- All foldouts inside of a list element move along with it, also those of `InlineEditor`.
+- Validating objects with `[SerializeReference]` fields that reference each other no longer hangs.
+
+### Changed
+
+- The demo shows the features of 0.3.0 and 0.4.0.
+
 ## 0.3.1
 
 ### Fixed

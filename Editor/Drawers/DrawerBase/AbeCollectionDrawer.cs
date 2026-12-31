@@ -35,6 +35,9 @@ namespace AbeAttributes.Editor
             // 超过 MinPagedSize 个元素时分页，每页 PageSize 个
             public const int PageSize = 50;
             public const int MinPagedSize = 100;
+
+            // 移动元素时，记住里面多少层的展开状态
+            public const int MaxFoldoutDepth = 8;
         }
 
         private static class ListStyles
@@ -290,25 +293,78 @@ namespace AbeAttributes.Editor
             }
         }
 
-        // MoveArrayElement 不会移动 isExpanded（它按索引保存），所以跟着元素一起搬
+        // MoveArrayElement 不会移动 isExpanded（它按路径保存），所以跟着元素一起搬，
+        // 包括元素里面每一层的展开状态
         internal static void MoveElement(
             SerializedProperty list,
             int from,
             int to)
         {
-            List<bool> expanded = new List<bool>();
+            int first = Mathf.Min(from, to);
+            int last = Mathf.Max(from, to);
 
-            for (int i = 0; i < list.arraySize; i++)
-                expanded.Add(list.GetArrayElementAtIndex(i).isExpanded);
+            // 只有这个范围里的元素会换位置
+            List<HashSet<string>> expanded = new List<HashSet<string>>();
 
-            bool moved = expanded[from];
-            expanded.RemoveAt(from);
-            expanded.Insert(to, moved);
+            for (int i = first; i <= last; i++)
+                expanded.Add(GetExpandedPaths(list.GetArrayElementAtIndex(i)));
+
+            HashSet<string> moved = expanded[from - first];
+            expanded.RemoveAt(from - first);
+            expanded.Insert(to - first, moved);
 
             list.MoveArrayElement(from, to);
 
-            for (int i = 0; i < expanded.Count; i++)
-                list.GetArrayElementAtIndex(i).isExpanded = expanded[i];
+            for (int i = first; i <= last; i++)
+                SetExpandedPaths(list.GetArrayElementAtIndex(i), expanded[i - first]);
+        }
+
+        // 路径相对于元素本身，元素自己是空字符串
+        private static HashSet<string> GetExpandedPaths(SerializedProperty element)
+        {
+            HashSet<string> result = new HashSet<string>();
+
+            foreach (SerializedProperty property in GetSelfAndChildren(element))
+            {
+                if (property.isExpanded)
+                    result.Add(property.propertyPath.Substring(element.propertyPath.Length));
+            }
+
+            return result;
+        }
+
+        private static void SetExpandedPaths(
+            SerializedProperty element,
+            HashSet<string> expanded)
+        {
+            foreach (SerializedProperty property in GetSelfAndChildren(element))
+            {
+                bool isExpanded = expanded.Contains(
+                    property.propertyPath.Substring(element.propertyPath.Length));
+
+                if (property.isExpanded != isExpanded)
+                    property.isExpanded = isExpanded;
+            }
+        }
+
+        private static IEnumerable<SerializedProperty> GetSelfAndChildren(SerializedProperty element)
+        {
+            yield return element;
+
+            if (!element.hasVisibleChildren)
+                yield break;
+
+            SerializedProperty current = element.Copy();
+            SerializedProperty end = element.GetEndProperty();
+            string prefix = element.propertyPath + ".";
+
+            // [SerializeReference] 的物件可以互相引用，所以限制深度，否则永远走不完
+            while (current.NextVisible(current.depth - element.depth < Layout.MaxFoldoutDepth) &&
+                   !SerializedProperty.EqualContents(current, end) &&
+                   current.propertyPath.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                yield return current;
+            }
         }
 
         // ================================================================
