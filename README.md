@@ -332,7 +332,7 @@ public List<IEffect> Effects;
 
 ## Lists
 
-Click a handle to select an element. The `-` button removes the selected element, or the last one. Lists with more than 100 elements are split into pages. `[TableList]` draws one row per element.
+Lists work like the ones of Unity: drag a row to move it, select several with Ctrl or Shift, and remove them with `-` or Delete. An element is named after its first string or enum. Lists with more than 100 elements are split into pages. `[TableList]` draws one row per element.
 
 ---
 

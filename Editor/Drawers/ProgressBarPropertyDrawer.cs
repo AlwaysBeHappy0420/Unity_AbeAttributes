@@ -85,12 +85,6 @@ namespace AbeAttributes.Editor
                 + "/"
                 + maxValue;
 
-            Color barColor =
-                attribute.Color.GetColor();
-
-            Color labelColor =
-                Color.white;
-
             using var scope =
                 new AbePropertyScope(
                     property,
@@ -119,8 +113,7 @@ namespace AbeAttributes.Editor
                 barRect,
                 Mathf.Clamp01(fillPercentage),
                 barLabel,
-                barColor,
-                labelColor);
+                attribute.Color);
         }
 
         private void HandleInput(
@@ -235,65 +228,49 @@ namespace AbeAttributes.Editor
                 : null;
         }
 
-        private void DrawBar(
+        private static void DrawBar(
             Rect rect,
             float fillPercent,
             string label,
-            Color barColor,
-            Color labelColor)
+            EColor color)
         {
+            // Unity's own bar is blue and cannot be tinted.
+            if (color == EColor.Blue)
+            {
+                EditorGUI.ProgressBar(
+                    rect,
+                    fillPercent,
+                    label);
+
+                return;
+            }
+
+            // Other colors get the same background and text.
+            EditorGUI.ProgressBar(
+                rect,
+                0f,
+                string.Empty);
+
             if (Event.current.type !=
                 EventType.Repaint)
             {
                 return;
             }
 
-            Rect fillRect =
-                new Rect(
-                    rect.x,
-                    rect.y,
-                    rect.width * fillPercent,
-                    rect.height);
+            const float border = 1f;
 
             EditorGUI.DrawRect(
+                new Rect(
+                    rect.x + border,
+                    rect.y + border,
+                    (rect.width - 2f * border) * fillPercent,
+                    rect.height - 2f * border),
+                color.GetColor());
+
+            GUI.Label(
                 rect,
-                new Color(
-                    0.13f,
-                    0.13f,
-                    0.13f));
-
-            EditorGUI.DrawRect(
-                fillRect,
-                barColor);
-
-            TextAnchor oldAlignment =
-                GUI.skin.label.alignment;
-
-            Color oldContentColor =
-                GUI.contentColor;
-
-            GUI.skin.label.alignment =
-                TextAnchor.UpperCenter;
-
-            GUI.contentColor =
-                labelColor;
-
-            Rect labelRect =
-                new Rect(
-                    rect.x,
-                    rect.y - 2f,
-                    rect.width,
-                    rect.height);
-
-            EditorGUI.DropShadowLabel(
-                labelRect,
-                label);
-
-            GUI.contentColor =
-                oldContentColor;
-
-            GUI.skin.label.alignment =
-                oldAlignment;
+                label,
+                "ProgressBarText");
         }
 
         private bool IsNumber(

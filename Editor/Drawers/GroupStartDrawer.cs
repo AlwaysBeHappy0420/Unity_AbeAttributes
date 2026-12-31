@@ -14,7 +14,7 @@ namespace AbeAttributes.Editor
         {
             if (attribute.Style == GroupStyle.Box)
             {
-                using (new AbeBoxScope(GUI.skin.box))
+                using (new AbeBoxScope())
                 {
                     EditorGUILayout.LabelField(attribute.Name, EditorStyles.boldLabel);
                     DrawChildren(property);
@@ -24,6 +24,9 @@ namespace AbeAttributes.Editor
             }
 
             EditorGUILayout.BeginVertical();
+
+            // Same distance as for [Header].
+            EditorGUILayout.Space(EditorGUIUtility.singleLineHeight * 0.5f);
             EditorGUILayout.LabelField(attribute.Name, EditorStyles.boldLabel);
 
             if (attribute.Style == GroupStyle.Horizontal)

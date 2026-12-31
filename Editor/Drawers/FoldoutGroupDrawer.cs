@@ -14,11 +14,10 @@ namespace AbeAttributes.Editor
             FoldoutGroupAttribute attribute)
         {
             bool expanded = property.Context.GetBool(ExpandedKey, attribute.Expanded);
-            bool newExpanded = AbeEditorGUI.Foldout(
+            bool newExpanded = AbeEditorGUI.FoldoutHeader(
                 EditorGUILayout.GetControlRect(),
                 expanded,
-                label,
-                EditorStyles.foldoutHeader);
+                label);
 
             if (newExpanded != expanded)
                 property.Context.SetBool(ExpandedKey, newExpanded);

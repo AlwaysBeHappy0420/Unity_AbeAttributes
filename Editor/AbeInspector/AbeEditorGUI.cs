@@ -37,7 +37,7 @@ namespace AbeAttributes.Editor
             string label = "")
         {
             EditorGUILayout.BeginVertical(
-                GUI.skin.box);
+                EditorStyles.helpBox);
 
             if (!string.IsNullOrEmpty(label))
             {
@@ -105,6 +105,36 @@ namespace AbeAttributes.Editor
 
             EditorGUIUtility.labelWidth =
                 oldLabelWidth;
+
+            GUI.enabled =
+                oldEnabled;
+
+            return result;
+        }
+
+        /// <summary>
+        /// The header that Unity draws for lists and component sections. Like
+        /// <see cref="Foldout"/>, it also opens when the property is disabled.
+        /// </summary>
+        public static bool FoldoutHeader(
+            Rect rect,
+            bool expanded,
+            GUIContent label)
+        {
+            bool oldEnabled =
+                GUI.enabled;
+
+            GUI.enabled = true;
+
+            bool result =
+                EditorGUI.BeginFoldoutHeaderGroup(
+                    rect,
+                    expanded,
+                    label);
+
+            // Unity does not allow headers inside of an open header group. Ended right away,
+            // it is only a header and can be nested.
+            EditorGUI.EndFoldoutHeaderGroup();
 
             GUI.enabled =
                 oldEnabled;

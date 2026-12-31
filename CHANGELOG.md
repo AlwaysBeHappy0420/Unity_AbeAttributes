@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0
+
+### Changed
+
+- Lists look and behave like the ones of Unity. They use the same styles and sizes, other elements move aside while you drag, and rows can be dragged anywhere.
+- Lists support several selected elements with Ctrl and Shift, and the arrow keys, Delete and Escape.
+- `FoldoutGroup`, `TabGroup`, `GroupStart`, `EnumToggleButtons`, `SubclassSelector` and long `Dropdown` lists use Unity's own styles.
+- `ProgressBar` is Unity's progress bar. Colors other than blue keep their color.
+- `TableMatrix` draws normal toggles. `DrawElementMethod` still draws whatever you like.
+
+### Added
+
+- `AbeEditorGUI.FoldoutHeader` for your own drawers.
+
 ## 0.4.0
 
 ### Added

@@ -17,9 +17,11 @@ namespace AbeAttributes.Editor
     public sealed class TableMatrixDrawer
         : AbeAttributeDrawer<TableMatrixAttribute>
     {
-        private const float CellSize = 24f;
+        // 自己绘制格子（DrawElementMethod）时用较大的格子，否则和 Unity 的勾选框一样大
+        private const float CustomCellSize = 24f;
+        private const float ToggleCellSize = 18f;
+        private const float ToggleSize = 16f;
         private const float CellSpacing = 1f;
-        private const float CellStep = CellSize + CellSpacing;
 
         // 轴标题（X / Y）
         private const float TitleWidth = 24f;
@@ -41,11 +43,7 @@ namespace AbeAttributes.Editor
             _indexStyle ??= new GUIStyle(EditorStyles.miniLabel)
             {
                 alignment = TextAnchor.MiddleCenter,
-                fontSize = 9,
-                normal =
-                {
-                    textColor = new Color(0.7f, 0.7f, 0.7f)
-                }
+                fontSize = 9
             };
 
         protected override void DrawAttributePropertyLayout(
@@ -201,8 +199,13 @@ namespace AbeAttributes.Editor
             float titleH = hasX ? TitleHeight : 0f;
             float titleW = hasY ? TitleWidth : 0f;
 
-            float matrixW = width * CellStep;
-            float matrixH = height * CellStep;
+            float cellSize = string.IsNullOrEmpty(attribute.DrawElementMethod)
+                ? ToggleCellSize
+                : CustomCellSize;
+
+            float cellStep = cellSize + CellSpacing;
+            float matrixW = width * cellStep;
+            float matrixH = height * cellStep;
 
             float totalW = titleW + IndexWidth + matrixW;
             float totalH = titleH + IndexHeight + matrixH;
@@ -244,9 +247,9 @@ namespace AbeAttributes.Editor
             {
                 GUI.Label(
                     new Rect(
-                        matrixRect.x + x * CellStep,
+                        matrixRect.x + x * cellStep,
                         rect.y + titleH,
-                        CellSize,
+                        cellSize,
                         IndexHeight),
                     (x + 1).ToString(),
                     IndexStyle);
@@ -258,9 +261,9 @@ namespace AbeAttributes.Editor
                 GUI.Label(
                     new Rect(
                         originX + titleW,
-                        matrixRect.y + y * CellStep,
+                        matrixRect.y + y * cellStep,
                         IndexWidth,
-                        CellSize),
+                        cellSize),
                     (y + 1).ToString(),
                     IndexStyle);
             }
@@ -270,10 +273,10 @@ namespace AbeAttributes.Editor
                 for (int x = 0; x < width; x++)
                 {
                     Rect cellRect = new Rect(
-                        matrixRect.x + x * CellStep,
-                        matrixRect.y + y * CellStep,
-                        CellSize,
-                        CellSize);
+                        matrixRect.x + x * cellStep,
+                        matrixRect.y + y * cellStep,
+                        cellSize,
+                        cellSize);
 
                     bool oldValue = getCell(x, y);
                     bool newValue = DrawElement(property, attribute, cellRect, oldValue);
@@ -328,25 +331,14 @@ namespace AbeAttributes.Editor
                 }
             }
 
-            if (GUI.enabled &&
-                Event.current.type == EventType.MouseDown &&
-                Event.current.button == 0 &&
-                rect.Contains(Event.current.mousePosition))
-            {
-                result = !result;
-
-                GUI.changed = true;
-
-                Event.current.Use();
-            }
-
-            EditorGUI.DrawRect(
-                rect,
-                result
-                    ? new Color(0.1f, 0.8f, 0.2f)
-                    : new Color(0f, 0f, 0f, 0.5f));
-
-            return result;
+            return GUI.Toggle(
+                new Rect(
+                    rect.center.x - ToggleSize * 0.5f,
+                    rect.center.y - ToggleSize * 0.5f,
+                    ToggleSize,
+                    ToggleSize),
+                value,
+                GUIContent.none);
         }
     }
 }

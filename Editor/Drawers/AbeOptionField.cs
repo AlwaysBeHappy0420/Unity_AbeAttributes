@@ -59,7 +59,7 @@ namespace AbeAttributes.Editor
                     ? options.Labels[selectedIndex].text
                     : value?.ToString() ?? string.Empty;
 
-            if (!EditorGUI.DropdownButton(rect, new GUIContent(text), FocusType.Keyboard))
+            if (!EditorGUI.DropdownButton(rect, new GUIContent(text), FocusType.Keyboard, EditorStyles.popup))
                 return;
 
             AbeSearchDropdown.Show(

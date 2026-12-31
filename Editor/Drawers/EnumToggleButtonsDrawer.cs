@@ -63,10 +63,24 @@ namespace AbeAttributes.Editor
 
                     bool isOn = !EditorGUI.showMixedValue && _options.IsOn(value, i);
 
-                    if (GUI.Toggle(button, isOn, _options.GetLabel(i), EditorStyles.miniButton) != isOn)
+                    if (GUI.Toggle(button, isOn, _options.GetLabel(i), GetStyle(i, columns)) != isOn)
                         property.SetValue(_options.Toggle(value, i));
                 }
             }
+        }
+
+        // Buttons of one row are joined, like those of a toolbar.
+        private GUIStyle GetStyle(int index, int columns)
+        {
+            bool isFirst = index % columns == 0;
+            bool isLast = index % columns == columns - 1 || index == _options.Count - 1;
+
+            if (isFirst && isLast)
+                return EditorStyles.miniButton;
+
+            return isFirst
+                ? EditorStyles.miniButtonLeft
+                : isLast ? EditorStyles.miniButtonRight : EditorStyles.miniButtonMid;
         }
 
         private int GetColumns()

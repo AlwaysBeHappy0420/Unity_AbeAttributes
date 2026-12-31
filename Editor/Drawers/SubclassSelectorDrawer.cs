@@ -79,7 +79,7 @@ namespace AbeAttributes.Editor
             int oldIndent = EditorGUI.indentLevel;
             EditorGUI.indentLevel = 0;
 
-            if (EditorGUI.DropdownButton(fieldRect, new GUIContent(typeName), FocusType.Keyboard))
+            if (EditorGUI.DropdownButton(fieldRect, new GUIContent(typeName), FocusType.Keyboard, EditorStyles.popup))
                 ShowTypes(fieldRect, property);
 
             EditorGUI.indentLevel = oldIndent;

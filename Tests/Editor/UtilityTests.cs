@@ -36,22 +36,19 @@ namespace AbeAttributes.Editor.Tests
         [Test]
         public void DraggedElementsLandWhereTheyAreDropped()
         {
-            List<Rect> rows = new List<Rect>
-            {
-                new Rect(0, 0, 100, 20),
-                new Rect(0, 20, 100, 60),
-                new Rect(0, 80, 100, 20)
-            };
+            float[] heights = { 20f, 60f, 20f };
 
-            Assert.AreEqual(0, AbeCollectionDrawer.GetInsertIndex(rows, -5f));
-            Assert.AreEqual(1, AbeCollectionDrawer.GetInsertIndex(rows, 15f));
-            Assert.AreEqual(1, AbeCollectionDrawer.GetInsertIndex(rows, 45f));
-            Assert.AreEqual(2, AbeCollectionDrawer.GetInsertIndex(rows, 55f));
-            Assert.AreEqual(3, AbeCollectionDrawer.GetInsertIndex(rows, 500f));
+            // Dragging the first row down.
+            Assert.AreEqual(0, AbeListView.GetDropRow(heights, 0, 0f));
+            Assert.AreEqual(0, AbeListView.GetDropRow(heights, 0, 30f));
+            Assert.AreEqual(1, AbeListView.GetDropRow(heights, 0, 31f));
+            Assert.AreEqual(1, AbeListView.GetDropRow(heights, 0, 70f));
+            Assert.AreEqual(2, AbeListView.GetDropRow(heights, 0, 71f));
 
-            Assert.AreEqual(2, AbeCollectionDrawer.GetTargetIndex(0, 3));
-            Assert.AreEqual(0, AbeCollectionDrawer.GetTargetIndex(0, 1));
-            Assert.AreEqual(0, AbeCollectionDrawer.GetTargetIndex(2, 0));
+            // Dragging the last row up.
+            Assert.AreEqual(2, AbeListView.GetDropRow(heights, 2, 80f));
+            Assert.AreEqual(1, AbeListView.GetDropRow(heights, 2, 50f));
+            Assert.AreEqual(0, AbeListView.GetDropRow(heights, 2, 10f));
         }
 
         [Test]
