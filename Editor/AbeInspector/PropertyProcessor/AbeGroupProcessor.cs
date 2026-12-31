@@ -10,6 +10,12 @@ namespace AbeAttributes.Editor
         private sealed class GroupContext
         {
             public AbeProperty Group;
+
+            public bool IsTab =>
+                Group.HasAttribute<TabGroupAttribute>();
+
+            public bool IsTabBar =>
+                Group.HasAttribute<AbeTabBarAttribute>();
         }
 
         public override void Process(
@@ -65,6 +71,27 @@ namespace AbeAttributes.Editor
                 {
                     AbeGroupAttribute start =
                         starts[startIndex];
+
+                    // A tab ends where the next one starts, and both share one bar.
+                    if (start is TabGroupAttribute)
+                    {
+                        if (groupStack.Count > 0 &&
+                            groupStack.Peek().IsTab)
+                        {
+                            groupStack.Pop();
+                        }
+
+                        if (groupStack.Count == 0 ||
+                            !groupStack.Peek().IsTabBar)
+                        {
+                            OpenTabBar(
+                                tree,
+                                property,
+                                startIndex,
+                                groupStack,
+                                result);
+                        }
+                    }
 
                     string structureKey =
                         BuildGroupStructureKey(
@@ -136,7 +163,13 @@ namespace AbeAttributes.Editor
                         continue;
                     }
 
-                    groupStack.Pop();
+                    bool closesTabBar =
+                        groupStack.Pop().IsTab;
+
+                    if (closesTabBar)
+                    {
+                        groupStack.Pop();
+                    }
                 }
             }
 
@@ -147,6 +180,45 @@ namespace AbeAttributes.Editor
             properties.Clear();
 
             properties.AddRange(result);
+        }
+
+        private static void OpenTabBar(
+            AbePropertyTree tree,
+            AbeProperty firstMember,
+            int index,
+            Stack<GroupContext> groupStack,
+            List<AbeProperty> result)
+        {
+            AbeTabBarAttribute attribute =
+                new AbeTabBarAttribute();
+
+            AbeProperty bar =
+                AbeProperty.CreateGroup(
+                    tree,
+                    attribute,
+                    BuildGroupStructureKey(
+                        firstMember,
+                        attribute,
+                        index),
+                    firstMember);
+
+            if (groupStack.Count > 0)
+            {
+                groupStack
+                    .Peek()
+                    .Group
+                    .AddChild(bar);
+            }
+            else
+            {
+                result.Add(bar);
+            }
+
+            groupStack.Push(
+                new GroupContext
+                {
+                    Group = bar
+                });
         }
 
         private static string BuildGroupStructureKey(

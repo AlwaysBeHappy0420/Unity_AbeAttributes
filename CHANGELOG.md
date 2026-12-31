@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+
+- `AssetSelector` finds assets by name, folder or the value of a field.
+- `AssetsOnly` and `SceneObjectsOnly`.
+- `SubclassSelector` picks the class of a `[SerializeReference]` field.
+- `InlineEditor` shows the Inspector of a referenced object.
+- `TabGroup` and `TableList`.
+- `Scene`, `Tag`, `Layer`, `SortingLayer` and `AnimatorParam`.
+- `Dropdown` has a search box when there are more than 15 options.
+- Lists: click a handle to select an element, `-` removes it. Pages for more than 100 elements.
+- **Tools > AbeAttributes** validates the open scenes, or all prefabs and ScriptableObjects.
+- `AbeSearchDropdown` and `AbePropertyTree.ApplyChange` for your own drawers.
+
+### Changed
+
+- A new element of a `[SerializeReference]` list starts empty. It used to share the object of the last element.
+
 ## 0.2.0
 
 ### Fixed

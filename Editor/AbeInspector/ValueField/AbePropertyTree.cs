@@ -52,6 +52,8 @@ namespace AbeAttributes.Editor
         /// </summary>
         internal bool HasLiveValues { get; private set; }
 
+        private bool _isDisposed;
+
         public Type TargetType =>
             Target?.GetType();
 
@@ -166,6 +168,35 @@ namespace AbeAttributes.Editor
                 _deferredActions.Add(
                     action);
             }
+        }
+
+        /// <summary>
+        /// Runs a change that comes from outside of the Inspector, for example from a popup
+        /// window. It gets undo and OnValueChanged like any other edit.
+        /// </summary>
+        public void ApplyChange(
+            Action action)
+        {
+            // The selection can change while the popup is still open.
+            if (_isDisposed ||
+                Target == null)
+            {
+                return;
+            }
+
+            SerializedObject.Update();
+            action();
+
+            bool applied =
+                SerializedObject.ApplyModifiedProperties();
+
+            DrawVersion++;
+
+            InvokeValueChanged(
+                applied);
+
+            UnityEditorInternal.InternalEditorUtility
+                .RepaintAllViews();
         }
 
         // ================================================================
@@ -307,17 +338,26 @@ namespace AbeAttributes.Editor
         // UI State
         // ================================================================
 
+        internal string GetStateKey(
+            string propertyKey,
+            string stateKey)
+        {
+            return _stateKeyPrefix
+                   + "|"
+                   + propertyKey
+                   + "|"
+                   + stateKey;
+        }
+
         internal SavedBool GetSavedBool(
             string propertyKey,
             string stateKey,
             bool defaultValue)
         {
             string key =
-                _stateKeyPrefix
-                + "|"
-                + propertyKey
-                + "|"
-                + stateKey;
+                GetStateKey(
+                    propertyKey,
+                    stateKey);
 
             if (_savedBools.TryGetValue(
                 key,
@@ -433,6 +473,13 @@ namespace AbeAttributes.Editor
 
         private void Build()
         {
+            for (int i = 0;
+                 i < _roots.Count;
+                 i++)
+            {
+                _roots[i].Dispose();
+            }
+
             _roots.Clear();
 
             BuildSerializedRoots();
@@ -663,6 +710,8 @@ namespace AbeAttributes.Editor
 
         public void Dispose()
         {
+            _isDisposed = true;
+
             for (int i = 0;
                  i < _roots.Count;
                  i++)
@@ -675,7 +724,7 @@ namespace AbeAttributes.Editor
                     continue;
                 }
 
-                property.Context.Clear();
+                property.Dispose();
             }
 
             _roots.Clear();

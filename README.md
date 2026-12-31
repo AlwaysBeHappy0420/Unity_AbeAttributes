@@ -37,10 +37,12 @@ The repository also contains **PopToConsole**, a separate runtime debugging tool
 
 | Use | Attributes |
 | --- | --- |
-| Drawing | `Dropdown`, `EnumFlags`, `FlexibleRange`, `MinMaxSlider`, `ProgressBar`, `ShowAssetPreview`, `TableMatrix` |
+| Drawing | `Dropdown`, `EnumFlags`, `FlexibleRange`, `MinMaxSlider`, `ProgressBar`, `ShowAssetPreview`, `TableMatrix`, `TableList` |
+| References | `AssetSelector`, `AssetsOnly`, `SceneObjectsOnly`, `InlineEditor`, `SubclassSelector` |
+| Unity names | `Scene`, `Tag`, `Layer`, `SortingLayer`, `AnimatorParam` |
 | Validation | `Required`, `MinValue`, `MaxValue`, `ValidateInput` |
 | Conditions | `ShowIf`, `HideIf`, `EnableIf`, `DisableIf`, `ReadOnly`, `HideIn` |
-| Layout | `GroupStart`, `FoldoutGroup`, `GroupEnd`, `PropertyOrder`, `PropertySpace`, `LabelText`, `HideLabel`, `InfoBox` |
+| Layout | `GroupStart`, `FoldoutGroup`, `TabGroup`, `GroupEnd`, `PropertyOrder`, `PropertySpace`, `LabelText`, `HideLabel`, `InfoBox` |
 | Behavior | `Button`, `ShowInInspector`, `OnValueChanged` |
 
 Attributes are intentionally kept lightweight.
@@ -240,6 +242,63 @@ public int Mana;
 [FoldoutGroup("Advanced"), GroupEnd]
 public float Secret;
 ```
+
+A `TabGroup` ends where the next one starts. `[GroupEnd]` closes the whole tab bar.
+
+```csharp
+[TabGroup("Combat")]
+public int Attack;
+public int Defense;
+
+[TabGroup("Look")]
+public Color Color;
+
+[GroupEnd]
+public Material Material;
+```
+
+---
+
+## Finding Assets
+
+`[AssetSelector]` adds a searchable list of matching assets next to an object field. All conditions are optional and are combined.
+
+```csharp
+// The name contains "Enemy". Supports the syntax of the Project window, such as "l:Boss".
+[AssetSelector("Enemy", Folder = "Assets/Prefabs")]
+public GameObject Prefab;
+
+// Only items whose field "type" is Weapon.
+[AssetSelector(Field = "type", Value = ItemType.Weapon)]
+public ItemData Weapon;
+
+// "$" reads the value from a member of this object.
+public ItemType CurrentType;
+
+[AssetSelector(Field = "type", Value = "$" + nameof(CurrentType))]
+public ItemData Item;
+```
+
+For prefabs, `Field` is looked up on every component of the root object. A search with `Field` has to load the assets that it checks, so add a `Folder` in large projects.
+
+`[AssetsOnly]` and `[SceneObjectsOnly]` only check where an object comes from. `[InlineEditor]` adds a foldout with the Inspector of the referenced object.
+
+---
+
+## Choosing a Class
+
+`[SubclassSelector]` picks the class of a `[SerializeReference]` field. The classes need `[Serializable]` and a constructor without parameters.
+
+```csharp
+[SerializeReference, SubclassSelector]
+public List<IEffect> Effects;
+```
+
+---
+
+## Lists
+
+Click a handle to select an element. The `-` button removes the selected element, or the last one. Lists with more than 100 elements are split into pages. `[TableList]` draws one row per element.
 
 ---
 
@@ -714,7 +773,7 @@ public sealed class MyFeatureValidator : AbeValidator<MyFeatureAttribute>
 }
 ```
 
-Validators do not draw anything, so they also run without an Inspector. `AbeValidation.Validate(target)` returns all issues of an object, for example for a build check.
+Validators do not draw anything, so they also run without an Inspector. `AbeValidation.Validate(target)` returns all issues of an object, for example for a build check. **Tools > AbeAttributes** checks the open scenes or all prefabs and ScriptableObjects.
 
 ### Group
 

@@ -232,4 +232,112 @@ namespace AbeAttributes.Editor.Tests
         [MinValue(0)]
         public float radius;
     }
+
+    internal class TabObject : ScriptableObject
+    {
+        public int before;
+
+        [TabGroup("Combat")]
+        public int attack;
+
+        public int defense;
+
+        [TabGroup("Look")]
+        public int color;
+
+        [GroupStart("Inside"), GroupEnd]
+        public int material;
+
+        [TabGroup("Hidden", ShowIf = nameof(showHidden)), GroupEnd]
+        public int secret;
+
+        public bool showHidden;
+
+        [TabGroup("Second bar"), GroupEnd]
+        public int second;
+    }
+
+    internal interface IEffect
+    {
+    }
+
+    [Serializable]
+    internal class DamageEffect : IEffect
+    {
+        [MinValue(0)]
+        public int amount = 5;
+    }
+
+    [Serializable]
+    internal class HealEffect : IEffect
+    {
+        public int amount = 1;
+    }
+
+    [Serializable]
+    internal abstract class AbstractEffect : IEffect
+    {
+    }
+
+    internal class NotSerializableEffect : IEffect
+    {
+    }
+
+    [Serializable]
+    internal class NoDefaultConstructorEffect : IEffect
+    {
+        public NoDefaultConstructorEffect(int value)
+        {
+        }
+    }
+
+    internal class EffectObject : ScriptableObject
+    {
+        [SerializeReference, SubclassSelector, OnValueChanged(nameof(OnChanged))]
+        public IEffect effect;
+
+        [SerializeReference, SubclassSelector]
+        public List<IEffect> effects = new List<IEffect>();
+
+        [NonSerialized]
+        public int changes;
+
+        private void OnChanged() => changes++;
+    }
+
+    internal enum ItemKind
+    {
+        Weapon,
+        Potion
+    }
+
+    internal class ItemAsset : ScriptableObject
+    {
+        public ItemKind kind;
+        public bool isRare;
+        public string label = "";
+    }
+
+    internal class AssetObject : ScriptableObject
+    {
+        public ItemKind wantedKind = ItemKind.Potion;
+
+        [AssetSelector(Field = "kind", Value = ItemKind.Weapon)]
+        public ItemAsset weapon;
+
+        [AssetSelector(Field = "kind", Value = "$" + nameof(wantedKind))]
+        public ItemAsset wanted;
+
+        [AssetSelector("Big", Folder = "Assets/Items")]
+        public ItemAsset big;
+
+        [AssetsOnly]
+        public ItemAsset assetOnly;
+
+        [SceneObjectsOnly]
+        public ItemAsset sceneOnly;
+
+        [TableList]
+        public List<PlainNode> table = new List<PlainNode> { new PlainNode() };
+    }
 }

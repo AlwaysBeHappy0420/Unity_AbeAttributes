@@ -520,7 +520,7 @@ namespace AbeAttributes.Editor
                 _attributes.Add(
                     attribute);
 
-                _drawerChain = null;
+                DisposeDrawers();
             }
         }
 
@@ -688,10 +688,54 @@ namespace AbeAttributes.Editor
         {
             // The children of a group are assigned by the group processor and cannot be
             // built again from the group itself.
-            if (!IsGroup)
+            if (IsGroup ||
+                _children == null)
             {
-                _children = null;
+                return;
             }
+
+            for (int i = 0;
+                 i < _children.Count;
+                 i++)
+            {
+                _children[i].Dispose();
+            }
+
+            _children = null;
+        }
+
+        /// <summary>
+        /// Releases drawers that hold editor resources, such as an embedded Inspector.
+        /// </summary>
+        internal void Dispose()
+        {
+            DisposeDrawers();
+
+            if (_children == null)
+            {
+                return;
+            }
+
+            for (int i = 0;
+                 i < _children.Count;
+                 i++)
+            {
+                _children[i].Dispose();
+            }
+
+            _children = null;
+        }
+
+        private void DisposeDrawers()
+        {
+            for (AbeDrawer drawer = _drawerChain;
+                 drawer != null;
+                 drawer = drawer.Next)
+            {
+                (drawer as IDisposable)?.Dispose();
+            }
+
+            _drawerChain = null;
         }
 
         /// <summary>
@@ -710,6 +754,7 @@ namespace AbeAttributes.Editor
                 if (IsCollection)
                 {
                     return AppliesAttributesToElements() ||
+                           HasAttribute<TableListAttribute>() ||
                            AbeTypeUsage.NeedsAbe(
                                AbeCollectionUtility.GetElementType(
                                    ValueType)) ||

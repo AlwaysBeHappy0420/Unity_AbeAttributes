@@ -40,6 +40,29 @@ namespace AbeAttributes.Editor
                 false).value = value;
         }
 
+        /// <summary>Same as <see cref="GetBool"/>, for example for the open tab.</summary>
+        public int GetInt(
+            string key,
+            int defaultValue = 0)
+        {
+            return UnityEditor.SessionState.GetInt(
+                _tree.GetStateKey(
+                    _propertyKey,
+                    key),
+                defaultValue);
+        }
+
+        public void SetInt(
+            string key,
+            int value)
+        {
+            UnityEditor.SessionState.SetInt(
+                _tree.GetStateKey(
+                    _propertyKey,
+                    key),
+                value);
+        }
+
         internal SavedBool GetSavedBool(
             string key,
             bool defaultValue)

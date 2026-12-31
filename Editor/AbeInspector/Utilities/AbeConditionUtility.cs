@@ -49,7 +49,7 @@ namespace AbeAttributes.Editor
             return true;
         }
 
-        private static bool IsTrue(object value, Enum enumValue)
+        internal static bool IsTrue(object value, Enum enumValue)
         {
             if (enumValue != null)
                 return enumValue.Equals(value);

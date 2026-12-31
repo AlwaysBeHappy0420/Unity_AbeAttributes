@@ -31,6 +31,10 @@ namespace AbeAttributes.Editor
             public const float HandleHitWidth = 22f;
             public const float FoldoutArrowOffset = 12f;
             public const float InsertLineHeight = 2f;
+
+            // 超过 MinPagedSize 个元素时分页，每页 PageSize 个
+            public const int PageSize = 50;
+            public const int MinPagedSize = 100;
         }
 
         private static class ListStyles
@@ -52,6 +56,7 @@ namespace AbeAttributes.Editor
 
             public static readonly Color InsertLineColor = new Color(0.85f, 0.85f, 0.85f, 1f);
             public static readonly Color DragDimColor = new Color(0f, 0f, 0f, 0.25f);
+            public static readonly Color SelectionColor = new Color(0.24f, 0.49f, 0.91f, 0.25f);
         }
 
         private static readonly GUIContent TempContent = new GUIContent();
@@ -64,6 +69,15 @@ namespace AbeAttributes.Editor
         {
             public int DragIndex = -1;
             public int InsertIndex = -1;
+
+            // 点击手柄选中的元素（整个列表里的索引），"-" 会删除它
+            public int Selected = -1;
+
+            public int Page;
+
+            // TableList 的总宽度，Layout 事件还不知道宽度，所以记住上一次的
+            public float TableWidth;
+
             public readonly List<Rect> Rects = new List<Rect>();
 
             public void EnsureCount(int count)
@@ -224,7 +238,7 @@ namespace AbeAttributes.Editor
                 true,
                 n =>
                 {
-                    sp.arraySize = Mathf.Max(0, n);
+                    ResizeSerialized(sp, Mathf.Max(0, n));
                     property.Tree.NotifyChanged(property, false);
                 },
                 (from, to) =>
@@ -256,6 +270,24 @@ namespace AbeAttributes.Editor
                     EditorGUIUtility.singleLineHeight));
 
             EditorGUI.PropertyField(rect, sp, label, true);
+        }
+
+        internal static void ResizeSerialized(
+            SerializedProperty list,
+            int size)
+        {
+            int oldSize = list.arraySize;
+            list.arraySize = size;
+
+            // Unity 用最后一个元素填充新元素。[SerializeReference] 会因此变成
+            // 两个元素共用同一个对象，改一个另一个也变，所以新元素从空开始
+            for (int i = oldSize; i < size; i++)
+            {
+                SerializedProperty element = list.GetArrayElementAtIndex(i);
+
+                if (element.propertyType == SerializedPropertyType.ManagedReference)
+                    element.managedReferenceValue = null;
+            }
         }
 
         // MoveArrayElement 不会移动 isExpanded（它按索引保存），所以跟着元素一起搬
@@ -470,31 +502,11 @@ namespace AbeAttributes.Editor
 
                 if (children.Count == size)
                 {
-                    _reorder.EnsureCount(children.Count);
-
-                    if (size == 0)
-                    {
-                        GUILayout.Label(
-                            "List is Empty",
-                            EditorStyles.centeredGreyMiniLabel);
-                    }
-
-                    for (int i = 0; i < children.Count; i++)
-                    {
-                        GUILayout.Space(Layout.ElementSpacing);
-
-                        Rect elementRect = DrawElement(
-                            children[i],
-                            i);
-
-                        if (Event.current.type != EventType.Layout)
-                            _reorder.Rects[i] = elementRect;
-                    }
-
-                    HandleReorder(
+                    DrawElements(
+                        property,
+                        children,
+                        header.width,
                         listId,
-                        _reorder,
-                        children.Count,
                         moveLater);
                 }
 
@@ -506,12 +518,258 @@ namespace AbeAttributes.Editor
             // ---------- Footer（挂在外框底部右侧） ----------
 
             if (expanded)
-                DrawFooter(size, canResize, resizeLater);
+            {
+                DrawFooter(
+                    size,
+                    canResize,
+                    () =>
+                    {
+                        // 新元素在最后一页
+                        _reorder.Page = size / Layout.PageSize;
+                        resizeLater(size + 1);
+                    },
+                    () => property.Tree.Defer(
+                        () => RemoveSelected(size, resize, move)));
+            }
 
             EditorGUILayout.EndVertical();
             EditorGUILayout.EndHorizontal();
 
             EditorGUI.indentLevel = oldIndent;
+        }
+
+        private void DrawElements(
+            AbeProperty property,
+            IReadOnlyList<AbeProperty> children,
+            float width,
+            int listId,
+            Action<int, int> moveLater)
+        {
+            int size = children.Count;
+
+            if (size == 0)
+            {
+                GUILayout.Label(
+                    "List is Empty",
+                    EditorStyles.centeredGreyMiniLabel);
+            }
+
+            int first = 0;
+            int count = size;
+
+            if (size > Layout.MinPagedSize)
+                DrawPages(size, out first, out count);
+
+            bool isTable =
+                size > 0 &&
+                property.HasAttribute<TableListAttribute>() &&
+                children[0] != null &&
+                !children[0].IsCollection &&
+                !IsSimpleProperty(children[0]);
+
+            float columnWidth = isTable
+                ? DrawTableHeader(children[0], width)
+                : 0f;
+
+            _reorder.EnsureCount(count);
+
+            for (int i = 0; i < count; i++)
+            {
+                int index = first + i;
+
+                GUILayout.Space(Layout.ElementSpacing);
+
+                Rect elementRect = isTable
+                    ? DrawTableRow(children[index], index, columnWidth)
+                    : DrawElement(children[index], index);
+
+                if (Event.current.type != EventType.Layout)
+                    _reorder.Rects[i] = elementRect;
+            }
+
+            HandleReorder(
+                listId,
+                _reorder,
+                first,
+                count,
+                moveLater);
+        }
+
+        // 没有选中时删除最后一个，和 Unity 的列表一样
+        private void RemoveSelected(
+            int size,
+            Action<int> resize,
+            Action<int, int> move)
+        {
+            int index = _reorder.Selected;
+            int last = size - 1;
+
+            if (index >= 0 && index < last)
+                move(index, last);
+
+            resize(last);
+
+            if (index >= last)
+                _reorder.Selected = last - 1;
+        }
+
+        private void DrawSelection(
+            Rect rect,
+            int index)
+        {
+            if (Event.current.type == EventType.Repaint &&
+                _reorder.Selected == index)
+            {
+                EditorGUI.DrawRect(rect, ListStyles.SelectionColor);
+            }
+        }
+
+        // ================================================================
+        // Pages
+        // ================================================================
+
+        private void DrawPages(
+            int size,
+            out int first,
+            out int count)
+        {
+            int pageCount = (size + Layout.PageSize - 1) / Layout.PageSize;
+            int page = Mathf.Clamp(_reorder.Page, 0, pageCount - 1);
+
+            first = page * Layout.PageSize;
+            count = Mathf.Min(Layout.PageSize, size - first);
+
+            // 翻页不会修改数据，ReadOnly 时也要能用
+            bool oldEnabled = GUI.enabled;
+
+            EditorGUILayout.BeginHorizontal();
+
+            GUI.enabled = page > 0;
+
+            if (GUILayout.Button("<", EditorStyles.miniButtonLeft, GUILayout.Width(Layout.ButtonWidth)))
+                GoToPage(page - 1);
+
+            GUI.enabled = page < pageCount - 1;
+
+            if (GUILayout.Button(">", EditorStyles.miniButtonRight, GUILayout.Width(Layout.ButtonWidth)))
+                GoToPage(page + 1);
+
+            GUI.enabled = oldEnabled;
+
+            GUILayout.Label(
+                first + " - " + (first + count - 1) + " / " + size,
+                EditorStyles.miniLabel);
+
+            EditorGUILayout.EndHorizontal();
+        }
+
+        private void GoToPage(int page)
+        {
+            _reorder.Page = page;
+
+            // 看不见的元素不能留在选中状态，否则 "-" 会删除它
+            _reorder.Selected = -1;
+        }
+
+        // ================================================================
+        // Table
+        // ================================================================
+
+        private float DrawTableHeader(
+            AbeProperty firstElement,
+            float width)
+        {
+            if (Event.current.type == EventType.Repaint &&
+                !Mathf.Approximately(_reorder.TableWidth, width))
+            {
+                // 宽度变了，下一次 Layout 才能用新的宽度排列
+                _reorder.TableWidth = width;
+                RepaintFocusedWindow();
+            }
+
+            IReadOnlyList<AbeProperty> columns = firstElement.Children;
+
+            int visible = 0;
+
+            for (int i = 0; i < columns.Count; i++)
+            {
+                if (!columns[i].IsHiddenInInspector)
+                    visible++;
+            }
+
+            float available =
+                (_reorder.TableWidth > 0f
+                    ? _reorder.TableWidth
+                    : EditorGUIUtility.currentViewWidth * 0.8f)
+                - Layout.HandleHitWidth;
+
+            float columnWidth = Mathf.Max(
+                20f,
+                available / Mathf.Max(1, visible) - Layout.HeaderGap);
+
+            EditorGUILayout.BeginHorizontal();
+            GUILayout.Space(Layout.HandleHitWidth);
+
+            for (int i = 0; i < columns.Count; i++)
+            {
+                if (columns[i].IsHiddenInInspector)
+                    continue;
+
+                GUILayout.Label(
+                    columns[i].Kind == AbePropertyKind.Method
+                        ? GUIContent.none
+                        : columns[i].DefaultLabel,
+                    EditorStyles.miniLabel,
+                    GUILayout.Width(columnWidth));
+            }
+
+            EditorGUILayout.EndHorizontal();
+            return columnWidth;
+        }
+
+        private Rect DrawTableRow(
+            AbeProperty element,
+            int index,
+            float columnWidth)
+        {
+            Rect rect = EditorGUILayout.BeginHorizontal();
+
+            DrawSelection(rect, index);
+            DrawHandle();
+
+            IReadOnlyList<AbeProperty> cells = element.Children;
+
+            // Unity 按“标签宽度 + 字段宽度”计算控件的最小宽度，
+            // 不调小的话，窄的列会盖住旁边的列
+            float oldLabelWidth = EditorGUIUtility.labelWidth;
+            float oldFieldWidth = EditorGUIUtility.fieldWidth;
+            EditorGUIUtility.fieldWidth = 10f;
+
+            for (int i = 0; i < cells.Count; i++)
+            {
+                if (cells[i].IsHiddenInInspector)
+                    continue;
+
+                // 被 ShowIf 隐藏的格子也保留位置，这样各列才能对齐
+                EditorGUILayout.BeginVertical(GUILayout.Width(columnWidth));
+
+                EditorGUIUtility.labelWidth = IsSimpleProperty(cells[i])
+                    ? 1f
+                    : columnWidth * 0.4f;
+
+                cells[i].Draw(
+                    cells[i].Kind == AbePropertyKind.Method
+                        ? null
+                        : GUIContent.none);
+
+                EditorGUILayout.EndVertical();
+            }
+
+            EditorGUIUtility.labelWidth = oldLabelWidth;
+            EditorGUIUtility.fieldWidth = oldFieldWidth;
+
+            EditorGUILayout.EndHorizontal();
+            return rect;
         }
 
         // ================================================================
@@ -577,6 +835,7 @@ namespace AbeAttributes.Editor
         private static void HandleReorder(
             int id,
             ReorderState state,
+            int first,
             int count,
             Action<int, int> move)
         {
@@ -604,6 +863,7 @@ namespace AbeAttributes.Editor
 
                             state.DragIndex = i;
                             state.InsertIndex = i;
+                            state.Selected = first + i;
 
                             GUIUtility.hotControl = id;
                             e.Use();
@@ -643,7 +903,10 @@ namespace AbeAttributes.Editor
                         state.InsertIndex = -1;
 
                         if (from >= 0 && to >= 0 && to < count && to != from)
-                            move(from, to);
+                        {
+                            move(first + from, first + to);
+                            state.Selected = first + to;
+                        }
 
                         RepaintFocusedWindow();
                         break;
@@ -680,13 +943,13 @@ namespace AbeAttributes.Editor
                             ? state.Rects[0].y
                             : state.Rects[state.InsertIndex - 1].yMax;
 
-                        Rect first = state.Rects[0];
+                        Rect firstRow = state.Rects[0];
 
                         EditorGUI.DrawRect(
                             new Rect(
-                                first.x,
+                                firstRow.x,
                                 y - Layout.InsertLineHeight * 0.5f,
-                                first.width,
+                                firstRow.width,
                                 Layout.InsertLineHeight),
                             ListStyles.InsertLineColor);
 
@@ -734,7 +997,8 @@ namespace AbeAttributes.Editor
         private static void DrawFooter(
             int size,
             bool canResize,
-            Action<int> resize)
+            Action add,
+            Action remove)
         {
             Rect row = GUILayoutUtility.GetRect(
                 0f,
@@ -779,7 +1043,7 @@ namespace AbeAttributes.Editor
                     ListStyles.Plus,
                     ListStyles.FooterButton))
                 {
-                    resize(size + 1);
+                    add();
                 }
             }
 
@@ -791,7 +1055,7 @@ namespace AbeAttributes.Editor
                     ListStyles.Minus,
                     ListStyles.FooterButton))
                 {
-                    resize(size - 1);
+                    remove();
                 }
             }
         }
@@ -824,6 +1088,7 @@ namespace AbeAttributes.Editor
         {
             Rect rect = EditorGUILayout.BeginHorizontal();
 
+            DrawSelection(rect, index);
             DrawHandle();
 
             EditorGUILayout.BeginVertical();
@@ -850,6 +1115,8 @@ namespace AbeAttributes.Editor
         {
             Rect rect = EditorGUILayout.BeginVertical(
                 EditorStyles.helpBox);
+
+            DrawSelection(rect, index);
 
             EditorGUILayout.BeginHorizontal();
 
@@ -1075,6 +1342,9 @@ namespace AbeAttributes.Editor
         private static bool IsSimpleProperty(
             AbeProperty property)
         {
+            if (property.Kind == AbePropertyKind.Method)
+                return true;
+
             if (property.SerializedProperty != null)
             {
                 SerializedPropertyType type =
