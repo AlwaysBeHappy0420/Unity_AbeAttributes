@@ -431,6 +431,13 @@ namespace AbeAttributes.Editor
         public void Draw(
             GUIContent label = null)
         {
+            // if (Name == "Amount")
+            // {
+            //     Debug.Log(
+            //         $"Amount Draw | " +
+            //         $"Kind: {Kind} | " +
+            //         $"Target: {TargetObject?.GetType().Name}");
+            // }
             if (!Tree.ProcessRuntime(
                 this))
             {
@@ -483,42 +490,20 @@ namespace AbeAttributes.Editor
             _children = null;
         }
 
-        private List<AbeProperty>
-            GetChildren()
+        private List<AbeProperty> GetChildren()
         {
             if (_children != null)
-            {
                 return _children;
-            }
 
-            _children =
-                BuildChildren();
+            _children = BuildChildren();
 
-            for (int i = 0;
-                 i < _children.Count;
-                 i++)
-            {
-                _children[i].Parent =
-                    this;
-            }
+            for (int i = 0; i < _children.Count; i++)
+                _children[i].Parent = this;
 
-            // ============================================================
-            // Structural processing.
-            // ============================================================
+            Tree.ProcessProperties(_children);
 
-            Tree.ProcessProperties(
-                _children);
-
-            // GroupProcessor may have replaced normal children with
-            // Group nodes, so assign Parent again to final top-level
-            // children.
-            for (int i = 0;
-                 i < _children.Count;
-                 i++)
-            {
-                _children[i].Parent =
-                    this;
-            }
+            for (int i = 0; i < _children.Count; i++)
+                _children[i].Parent = this;
 
             return _children;
         }

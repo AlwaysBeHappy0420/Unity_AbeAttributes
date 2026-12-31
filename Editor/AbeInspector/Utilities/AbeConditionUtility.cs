@@ -1,3 +1,4 @@
+
 using System;
 using AbeAttributes;
 
@@ -25,9 +26,7 @@ namespace AbeAttributes.Editor
             {
                 result = true;
 
-                for (int i = 0;
-                     i < conditions.Length;
-                     i++)
+                for (int i = 0; i < conditions.Length; i++)
                 {
                     if (!EvaluateSingle(
                             property,
@@ -43,9 +42,7 @@ namespace AbeAttributes.Editor
             {
                 result = false;
 
-                for (int i = 0;
-                     i < conditions.Length;
-                     i++)
+                for (int i = 0; i < conditions.Length; i++)
                 {
                     if (EvaluateSingle(
                             property,
@@ -58,9 +55,7 @@ namespace AbeAttributes.Editor
                 }
             }
 
-            return inverted
-                ? !result
-                : result;
+            return inverted ? !result : result;
         }
 
         private static bool EvaluateSingle(
@@ -68,37 +63,47 @@ namespace AbeAttributes.Editor
             string conditionName,
             Enum enumValue)
         {
-            object target =
-                property.TargetObject;
-
-            if (target == null ||
+            if (property == null ||
                 string.IsNullOrEmpty(conditionName))
             {
                 return false;
             }
 
-            if (!AbeReflectionUtility.TryGetMemberValue(
-                    target,
-                    conditionName,
-                    out object value,
-                    out _))
+            AbeProperty current = property;
+
+            while (current != null)
             {
-                return false;
+                object target = current.TargetObject;
+
+                if (target != null &&
+                    AbeReflectionUtility.TryGetMemberValue(
+                        target,
+                        conditionName,
+                        out object value,
+                        out _))
+                {
+                    return EvaluateValue(value, enumValue);
+                }
+
+                current = current.Parent;
             }
 
+            return false;
+        }
+
+        private static bool EvaluateValue(
+            object value,
+            Enum enumValue)
+        {
             if (enumValue != null)
             {
-                return value is Enum actualEnum
-                    && actualEnum.GetType() ==
-                        enumValue.GetType()
-                    && actualEnum.Equals(
-                        enumValue);
+                return value is Enum actualEnum &&
+                       actualEnum.GetType() == enumValue.GetType() &&
+                       actualEnum.Equals(enumValue);
             }
 
             if (value is bool boolValue)
-            {
                 return boolValue;
-            }
 
             return value != null;
         }

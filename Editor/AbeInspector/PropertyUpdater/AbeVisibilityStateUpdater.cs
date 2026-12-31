@@ -9,6 +9,7 @@ namespace AbeAttributes.Editor
         public override void Update(
             AbeProperty property)
         {
+
             property.State.SetVisible(true);
 
             // ============================================================
@@ -39,6 +40,24 @@ namespace AbeAttributes.Editor
                         show.ConditionOperator,
                         show.Inverted,
                         show.EnumValue));
+                // if (property.Name == "Amount")
+                // {
+                //     bool result = AbeConditionUtility.Evaluate(
+                //         property,
+                //         show.Conditions,
+                //         show.ConditionOperator,
+                //         show.Inverted,
+                //         show.EnumValue);
+
+                //     Debug.Log(
+                //         $"Amount | " +
+                //         $"Target: {property.TargetObject?.GetType().Name} | " +
+                //         $"Attribute: {show.GetType().Name} | " +
+                //         $"Condition: {string.Join(", ", show.Conditions)} | " +
+                //         $"Result: {result}");
+
+                //     property.State.SetVisible(result);
+                // }
             }
             else if (showIf is HideIfAttribute hide)
             {
@@ -100,6 +119,8 @@ namespace AbeAttributes.Editor
                         false,
                         null));
             }
+
         }
+
     }
 }
