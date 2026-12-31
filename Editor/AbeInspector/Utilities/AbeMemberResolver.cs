@@ -67,7 +67,8 @@ namespace AbeAttributes.Editor
                     return TryRead(owner, name, out value, out error);
             }
 
-            return TryRead(property.Tree.Target, name, out value, out error);
+            // Not found anywhere. Report the type that the user wrote the attribute in.
+            return TryRead(property.OwnerObject ?? property.Tree.Target, name, out value, out error);
         }
 
         private static bool CanRead(object owner, string name)

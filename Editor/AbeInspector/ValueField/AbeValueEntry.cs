@@ -611,6 +611,111 @@ namespace AbeAttributes.Editor
             return true;
         }
 
+        // 原地移动元素：List<T> 和数组都走 IList 索引器，不需要写回 setter。
+        // from/to 都是移动后的最终索引（与 MoveArrayElement 语义一致）。
+        public bool TryMoveCollectionElement(
+            int from,
+            int to)
+        {
+            if (from == to)
+            {
+                return false;
+            }
+
+            IReadOnlyList<UnityEngine.Object> targets =
+                Targets;
+
+            if (targets == null ||
+                targets.Count == 0)
+            {
+                return false;
+            }
+
+            bool moved =
+                false;
+
+            for (int t = 0;
+                 t < targets.Count;
+                 t++)
+            {
+                UnityEngine.Object target =
+                    targets[t];
+
+                if (target == null)
+                {
+                    continue;
+                }
+
+                IList list =
+                    GetValueForTarget(target)
+                        as IList;
+
+                // 数组的 IsFixedSize 为 true 但可以写入，所以只检查 IsReadOnly。
+                if (list == null ||
+                    list.IsReadOnly)
+                {
+                    continue;
+                }
+
+                int count =
+                    list.Count;
+
+                if (from < 0 ||
+                    to < 0 ||
+                    from >= count ||
+                    to >= count)
+                {
+                    continue;
+                }
+
+                Undo.RecordObject(
+                    target,
+                    "Move Collection Element");
+
+                object item =
+                    list[from];
+
+                if (from < to)
+                {
+                    for (int i = from;
+                         i < to;
+                         i++)
+                    {
+                        list[i] =
+                            list[i + 1];
+                    }
+                }
+                else
+                {
+                    for (int i = from;
+                         i > to;
+                         i--)
+                    {
+                        list[i] =
+                            list[i - 1];
+                    }
+                }
+
+                list[to] =
+                    item;
+
+                EditorUtility.SetDirty(
+                    target);
+
+                moved =
+                    true;
+            }
+
+            if (moved)
+            {
+                _property.Tree.NotifyChanged(
+                    _property,
+                    true);
+            }
+
+            return moved;
+        }
+
         // ================================================================
         // Equality
         // ================================================================

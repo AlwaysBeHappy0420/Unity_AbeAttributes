@@ -26,8 +26,8 @@ namespace AbeAttributes.Editor
         {
             if (!string.IsNullOrEmpty(attribute.VisibleIf))
             {
-                if (!AbeMemberResolver.TryRead(
-                        property.OwnerObject,
+                if (!AbeMemberResolver.TryReadUpwards(
+                        property,
                         attribute.VisibleIf,
                         out object visible,
                         out string conditionError))
@@ -44,8 +44,8 @@ namespace AbeAttributes.Editor
 
             if (message.StartsWith("$", StringComparison.Ordinal))
             {
-                if (!AbeMemberResolver.TryRead(
-                        property.OwnerObject,
+                if (!AbeMemberResolver.TryReadUpwards(
+                        property,
                         message.Substring(1),
                         out object text,
                         out string messageError))

@@ -6,13 +6,13 @@
 
 - Attributes on and inside of serialized lists work again, for example `[Dropdown] List<string>` or `[ShowIf]` in a list element.
 - `[Button]` and other attributed members inside of list elements are shown.
+- Open list elements stay open when they are moved.
 - `Dropdown` works with `DropdownList<T>` and no longer shows the first option when the current value is not in the list.
 - A wrong name in `ShowIf`, `HideIf`, `EnableIf` or `DisableIf` shows an error instead of hiding the field.
 - Conditions inside of structs update immediately.
 - `GroupStart` uses the style that was passed to it.
 - `[Header]`, `[Space]`, `[Tooltip]`, prefab overrides and the right-click menu work with `Dropdown`, `EnumFlags`, `FlexibleRange`, `MinMaxSlider` and `ProgressBar`.
 - `MinValue` and `MaxValue` only write a value when it changes, and find dynamic limits in nested classes.
-- `ReadOnly` applies to `ProgressBar` and `TableMatrix`.
 - `long`, `uint`, `ulong` and `double` keep their precision.
 - Compiles on Unity versions without `EntityId`.
 
@@ -27,6 +27,8 @@
 
 ### Changed
 
+- Lists that use Abe have a new look that matches Unity's own lists, with drag handles. An element is named after its first string or enum.
+- Conditions such as `ShowIf` also look for their member on the objects around the property, for example on the owner of a list.
 - Types that do not use Abe get the normal Unity Inspector.
 - Public fields that Unity does not serialize are only shown with an Abe attribute, such as `[ShowInInspector]`.
 - `PopToConsole` only traces in the editor and in development builds. Define `ABE_POP_TO_CONSOLE_IN_RELEASE` to include release builds.

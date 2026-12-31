@@ -6,6 +6,8 @@ namespace AbeAttributes.Editor
     {
         /// <summary>
         /// Evaluates a condition and records the result on the property state.
+        /// Members are looked up on the object that declares the property first, then on
+        /// each object around it. An element of a list can depend on the list owner.
         /// When a condition cannot be read, the property keeps its state and shows an
         /// error, so a typo never makes a field disappear.
         /// </summary>
@@ -23,9 +25,7 @@ namespace AbeAttributes.Editor
             if (conditions == null || conditions.Length == 0)
                 return false;
 
-            object owner = property.OwnerObject;
-
-            if (owner == null)
+            if (property.OwnerObject == null)
                 return false;
 
             bool isAnd = conditionOperator == EConditionOperator.And;
@@ -35,7 +35,7 @@ namespace AbeAttributes.Editor
             // second condition is reported too.
             for (int i = 0; i < conditions.Length; i++)
             {
-                if (!AbeMemberResolver.TryRead(owner, conditions[i], out object value, out string error))
+                if (!AbeMemberResolver.TryReadUpwards(property, conditions[i], out object value, out string error))
                 {
                     property.State.AddError(attributeName + ": " + error);
                     return false;

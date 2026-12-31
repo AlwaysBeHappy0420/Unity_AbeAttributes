@@ -43,19 +43,19 @@ namespace AbeAttributes.Editor.Tests
                 new Rect(0, 80, 100, 20)
             };
 
-            Assert.AreEqual(0, AbeSerializedListView.GetDropSlot(rows, -5f));
-            Assert.AreEqual(1, AbeSerializedListView.GetDropSlot(rows, 15f));
-            Assert.AreEqual(1, AbeSerializedListView.GetDropSlot(rows, 45f));
-            Assert.AreEqual(2, AbeSerializedListView.GetDropSlot(rows, 55f));
-            Assert.AreEqual(3, AbeSerializedListView.GetDropSlot(rows, 500f));
+            Assert.AreEqual(0, AbeCollectionDrawer.GetInsertIndex(rows, -5f));
+            Assert.AreEqual(1, AbeCollectionDrawer.GetInsertIndex(rows, 15f));
+            Assert.AreEqual(1, AbeCollectionDrawer.GetInsertIndex(rows, 45f));
+            Assert.AreEqual(2, AbeCollectionDrawer.GetInsertIndex(rows, 55f));
+            Assert.AreEqual(3, AbeCollectionDrawer.GetInsertIndex(rows, 500f));
 
-            Assert.AreEqual(2, AbeSerializedListView.GetTargetIndex(0, 3));
-            Assert.AreEqual(0, AbeSerializedListView.GetTargetIndex(0, 1));
-            Assert.AreEqual(0, AbeSerializedListView.GetTargetIndex(2, 0));
+            Assert.AreEqual(2, AbeCollectionDrawer.GetTargetIndex(0, 3));
+            Assert.AreEqual(0, AbeCollectionDrawer.GetTargetIndex(0, 1));
+            Assert.AreEqual(0, AbeCollectionDrawer.GetTargetIndex(2, 0));
         }
 
         [Test]
-        public void ListElementsCanBeMovedAndRemoved()
+        public void MovedElementsKeepTheirFoldoutState()
         {
             ListObject target = Create<ListObject>();
 
@@ -63,13 +63,13 @@ namespace AbeAttributes.Editor.Tests
             {
                 SerializedProperty options = serializedObject.FindProperty("options");
 
-                AbeSerializedListView.Move(options, 0, 2);
+                options.GetArrayElementAtIndex(0).isExpanded = true;
+
+                AbeCollectionDrawer.MoveElement(options, 0, 2);
                 serializedObject.ApplyModifiedProperties();
                 CollectionAssert.AreEqual(new[] { "B", "C", "A" }, target.options);
-
-                AbeSerializedListView.Remove(options, 1);
-                serializedObject.ApplyModifiedProperties();
-                CollectionAssert.AreEqual(new[] { "B", "A" }, target.options);
+                Assert.IsTrue(options.GetArrayElementAtIndex(2).isExpanded);
+                Assert.IsFalse(options.GetArrayElementAtIndex(0).isExpanded);
             }
         }
 
